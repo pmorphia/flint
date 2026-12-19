@@ -1,0 +1,855 @@
+# Flint: Minecraft mods in Flywheel. See README.md for a start and docs/ for guides.
+# Written by tools/bindings.fw from java/polymorphia/flint/Flint.java; change that file instead.
+import java polymorphia.flint.Flint
+import java polymorphia.flint.Player
+import java polymorphia.flint.Entity
+import java polymorphia.flint.World
+import java polymorphia.flint.Place
+import java polymorphia.flint.Stack
+import java polymorphia.flint.Menu
+
+# == Events and time ==
+
+# Calls a function of your mod when something happens: `flint.on("join", "welcome")` calls
+# `function welcome(flint.Player player)`. The function may leave out parameters from the end.
+# Where the list says so, returning false stops the event. Events: start, stop, tick, join, leave,
+# chat, break_block, use_block, use_item, use_entity, attack, hurt, death, respawn, change_world;
+# `flint docs events` lists their parameters.
+function on(string event, string handler) returns void
+    Flint.on(event, handler)
+end
+
+# Calls a function once, after some seconds. A string given as `data` is passed to it. Returns a
+# number for `cancel`.
+function after(double seconds, string handler, string data = "") returns int
+    return Flint.after(seconds, handler, data)
+end
+
+# Calls a function again and again, every so many seconds (0.05 is every tick). Returns a number
+# for `cancel`.
+function every(double seconds, string handler, string data = "") returns int
+    return Flint.every(seconds, handler, data)
+end
+
+# Stops what `after` or `every` started.
+function cancel(int task) returns void
+    Flint.cancel(task)
+end
+
+# Whether a player may do something again: true at most once every so many seconds for each name.
+# `if flint.ready(player, "dash", 3.0) do`
+function ready(Player player, string name, double seconds) returns bool
+    return Flint.ready(player, name, seconds)
+end
+
+# Ticks since the server started; there are 20 each second.
+function tick() returns int
+    return Flint.tick()
+end
+
+# == Commands and keys ==
+
+# Adds a command, described by one line: `flint.command("coins give <who:player> <amount:int>
+# [reason:text]", "give_coins")`. Plain words are subcommands, `<name:type>` arguments, and
+# `[name:type]` ones that may be left out: the function then gets "", 0, false, or, for a player,
+# the one who ran it. Types: int, number, bool, word, text (the rest of the line), player, entity,
+# item, block, place. The function gets the player who ran it, then the arguments; without that
+# first parameter the console can run it too. A string it returns is shown as the reply. With
+# `op=true` only operators may use it.
+function command(string usage, string handler, bool op = false) returns void
+    Flint.command(usage, handler, op)
+end
+
+# Runs any game command as the server, without the slash: `flint.run("time set day")`.
+function run(string command) returns void
+    Flint.run(command)
+end
+
+# Runs a command as a player, with that player's permissions and position.
+function run_as(Player player, string command) returns void
+    Flint.run_as(player, command)
+end
+
+# Adds a key, which players can change in the controls screen: `flint.key("dash", "r", "dash")`
+# calls `function dash(flint.Player player)` on the server. Keys are letters, digits, and names
+# such as space, f6, or left_shift. The mod must be on the client too.
+function key(string name, string key, string handler) returns void
+    Flint.key(name, key, handler)
+end
+
+# == Messages ==
+
+# Shows a message to one player. In every text, `&a` is green, `&c` red, `&l` bold, `&r` plain, and
+# so on (`flint docs colors`); `&&` is one &.
+function tell(Player player, string message) returns void
+    Flint.tell(player, message)
+end
+
+# Shows a message to everyone, and in the server's log.
+function broadcast(string message) returns void
+    Flint.broadcast(message)
+end
+
+# Shows a short message above a player's hotbar.
+function actionbar(Player player, string message) returns void
+    Flint.actionbar(player, message)
+end
+
+# Shows large text in the middle of a player's screen.
+function title(Player player, string title, string subtitle = "", double seconds = 3.0) returns void
+    Flint.title(player, title, subtitle, seconds)
+end
+
+# Shows a list at the right of a player's screen; `\n` separates its lines. Call it again to change
+# it. Empty lines remove it.
+function sidebar(Player player, string title, string lines) returns void
+    Flint.sidebar(player, title, lines)
+end
+
+# Shows a bar at the top of a player's screen, filled from 0.0 to 1.0. Call it again with the same
+# name to change it. Colors: pink, blue, red, green, yellow, purple, white.
+function bossbar(Player player, string name, string text, double filled, string color = "purple") returns void
+    Flint.bossbar(player, name, text, filled, color)
+end
+
+# Removes a bar that `bossbar` shows.
+function remove_bossbar(Player player, string name) returns void
+    Flint.remove_bossbar(player, name)
+end
+
+# Shows text at a place on a player's screen, in pixels from the top left. Empty text removes it.
+# Does nothing when that player's game does not have the mod.
+function hud(Player player, string name, string text, int x, int y) returns void
+    Flint.hud(player, name, text, x, y)
+end
+
+# == Players ==
+
+# How many players are online.
+function player_count() returns int
+    return Flint.player_count()
+end
+
+# One of the online players, from 0 up to `player_count()` - 1.
+function player_at(int index) returns Player
+    return Flint.player_at(index)
+end
+
+# Whether a player with this name is online.
+function is_online(string name) returns bool
+    return Flint.is_online(name)
+end
+
+# The online player with this name; an error when there is none (see `is_online`).
+function player(string name) returns Player
+    return Flint.player(name)
+end
+
+# Calls a function with every online player: `function(flint.Player player, string data)`.
+function each_player(string handler, string data = "") returns void
+    Flint.each_player(handler, data)
+end
+
+# A player's unique id, which stays the same when they change their name.
+function uuid(Player player) returns string
+    return Flint.uuid(player)
+end
+
+# Whether a player is an operator.
+function is_op(Player player) returns bool
+    return Flint.is_op(player)
+end
+
+# Disconnects a player.
+function kick(Player player, string reason = "Kicked") returns void
+    Flint.kick(player, reason)
+end
+
+# A player's game mode: survival, creative, adventure, or spectator.
+function gamemode(Player player) returns string
+    return Flint.gamemode(player)
+end
+
+# Changes a player's game mode.
+function set_gamemode(Player player, string mode) returns void
+    Flint.set_gamemode(player, mode)
+end
+
+# How full a player is, from 0 to 20.
+function food(Player player) returns int
+    return Flint.food(player)
+end
+
+# Sets how full a player is, from 0 to 20.
+function set_food(Player player, int food) returns void
+    Flint.set_food(player, food)
+end
+
+# A player's experience level.
+function level(Player player) returns int
+    return Flint.level(player)
+end
+
+# Adds experience levels, or takes them when negative.
+function add_levels(Player player, int levels) returns void
+    Flint.add_levels(player, levels)
+end
+
+# Adds experience points.
+function add_xp(Player player, int points) returns void
+    Flint.add_xp(player, points)
+end
+
+# Lets a player fly as in creative mode, or stops them.
+function allow_flight(Player player, bool allowed) returns void
+    Flint.allow_flight(player, allowed)
+end
+
+# The delay of a player's connection, in milliseconds.
+function ping(Player player) returns int
+    return Flint.ping(player)
+end
+
+# Plays a sound to one player, such as "block.note_block.pling".
+function play_sound(Player player, string sound, double volume = 1.0, double pitch = 1.0) returns void
+    Flint.play_sound(player, sound, volume, pitch)
+end
+
+# == Items and inventories ==
+
+# Makes a stack of items. The item may carry data as in /give:
+# `flint.stack("diamond_sword[enchantments={sharpness:5}]")`.
+function stack(string item, int count = 1) returns Stack
+    return Flint.stack(item, count)
+end
+
+# Gives a player items; what does not fit is dropped at their feet.
+function give(Player player, string item, int count = 1) returns void
+    Flint.give(player, item, count)
+end
+
+# Gives a player a stack made with `stack`.
+function give_stack(Player player, Stack stack) returns void
+    Flint.give_stack(player, stack)
+end
+
+# How many of an item a player carries.
+function count_item(Player player, string item) returns int
+    return Flint.count_item(player, item)
+end
+
+# Takes items from a player. Returns false, and takes nothing, when they have too few.
+function take(Player player, string item, int count = 1) returns bool
+    return Flint.take(player, item, count)
+end
+
+# Empties a player's inventory.
+function clear_inventory(Player player) returns void
+    Flint.clear_inventory(player)
+end
+
+# The stack in a player's main hand.
+function held(Player player) returns Stack
+    return Flint.held(player)
+end
+
+# The id of a stack's item, such as "minecraft:stone"; "minecraft:air" for an empty one.
+function item_id(Stack stack) returns string
+    return Flint.item_id(stack)
+end
+
+# How many items a stack has.
+function count(Stack stack) returns int
+    return Flint.count(stack)
+end
+
+# Changes how many items a stack has; 0 removes it.
+function set_count(Stack stack, int count) returns void
+    Flint.set_count(stack, count)
+end
+
+# Renames a stack of items.
+function rename(Stack stack, string name) returns void
+    Flint.rename(stack, name)
+end
+
+# Sets the lines under a stack's name; `\n` separates them.
+function set_lore(Stack stack, string lines) returns void
+    Flint.set_lore(stack, lines)
+end
+
+# Makes a stack shine as if enchanted, or not.
+function set_glint(Stack stack, bool shine = true) returns void
+    Flint.set_glint(stack, shine)
+end
+
+# == Menus ==
+
+# Makes a chest-shaped menu of 1 to 6 rows of 9 slots. Put buttons in it with `button`, and show it
+# with `open`.
+function menu(string title, int rows) returns Menu
+    return Flint.menu(title, rows)
+end
+
+# Puts an item in a menu's slot (0 is the top left). A click calls the function, as
+# `function(flint.Player player, string data)`.
+function button(Menu menu, int slot, Stack stack, string handler = "", string data = "") returns void
+    Flint.button(menu, slot, stack, handler, data)
+end
+
+# Shows a menu to a player.
+function open(Player player, Menu menu) returns void
+    Flint.open(player, menu)
+end
+
+# Closes the menu or chest a player has open.
+function close(Player player) returns void
+    Flint.close(player)
+end
+
+# == Entities (players too) ==
+
+# The name of a player or other entity.
+function name(Entity entity) returns string
+    return Flint.name(entity)
+end
+
+# What an entity is, such as "minecraft:zombie".
+function kind(Entity entity) returns string
+    return Flint.kind(entity)
+end
+
+# Whether two values are the same entity.
+function same(Entity a, Entity b) returns bool
+    return Flint.same(a, b)
+end
+
+# Whether an entity is a player.
+function is_player(Entity entity) returns bool
+    return Flint.is_player(entity)
+end
+
+# The player an entity is; an error when it is something else (see `is_player`).
+function as_player(Entity entity) returns Player
+    return Flint.as_player(entity)
+end
+
+# An entity's position, east.
+function x(Entity entity) returns double
+    return Flint.x(entity)
+end
+
+# An entity's height.
+function y(Entity entity) returns double
+    return Flint.y(entity)
+end
+
+# An entity's position, south.
+function z(Entity entity) returns double
+    return Flint.z(entity)
+end
+
+# The direction an entity faces, in degrees: 0 is south, 90 west.
+function yaw(Entity entity) returns double
+    return Flint.yaw(entity)
+end
+
+# How far an entity looks down, in degrees: -90 is straight up.
+function pitch(Entity entity) returns double
+    return Flint.pitch(entity)
+end
+
+# The distance between two entities, in blocks.
+function distance(Entity a, Entity b) returns double
+    return Flint.distance(a, b)
+end
+
+# The world an entity is in.
+function world(Entity entity) returns World
+    return Flint.world(entity)
+end
+
+# The place (block) an entity stands at.
+function place_of(Entity entity) returns Place
+    return Flint.place_of(entity)
+end
+
+# Moves an entity within its world.
+function teleport(Entity entity, double x, double y, double z) returns void
+    Flint.teleport(entity, x, y, z)
+end
+
+# Moves an entity to the middle of a place, in any world.
+function teleport_to(Entity entity, Place place) returns void
+    Flint.teleport_to(entity, place)
+end
+
+# Throws an entity: blocks per tick to the east, up, and to the south.
+function launch(Entity entity, double x, double y, double z) returns void
+    Flint.launch(entity, x, y, z)
+end
+
+# Throws an entity the way it is looking.
+function dash(Entity entity, double speed, double up = 0.2) returns void
+    Flint.dash(entity, speed, up)
+end
+
+# An entity's health; a player has 20.
+function health(Entity entity) returns double
+    return Flint.health(entity)
+end
+
+# The most health an entity can have.
+function max_health(Entity entity) returns double
+    return Flint.max_health(entity)
+end
+
+# Sets an entity's health.
+function set_health(Entity entity, double health) returns void
+    Flint.set_health(entity, health)
+end
+
+# Restores an entity's health, feeds a player, and puts out fire.
+function heal(Entity entity) returns void
+    Flint.heal(entity)
+end
+
+# Hurts an entity.
+function damage(Entity entity, double amount) returns void
+    Flint.damage(entity, amount)
+end
+
+# Kills an entity.
+function kill(Entity entity) returns void
+    Flint.kill(entity)
+end
+
+# Removes an entity without a death. Players cannot be removed (see `kick`).
+function remove(Entity entity) returns void
+    Flint.remove(entity)
+end
+
+# Sets an entity on fire; 0 puts it out.
+function burn(Entity entity, double seconds) returns void
+    Flint.burn(entity, seconds)
+end
+
+# Gives an entity a potion effect such as "speed".
+function effect(Entity entity, string effect, double seconds = 30.0, int level = 1) returns void
+    Flint.effect(entity, effect, seconds, level)
+end
+
+# Whether an entity has a potion effect.
+function has_effect(Entity entity, string effect) returns bool
+    return Flint.has_effect(entity, effect)
+end
+
+# Removes every potion effect.
+function clear_effects(Entity entity) returns void
+    Flint.clear_effects(entity)
+end
+
+# Shows an entity's outline through walls, or not.
+function set_glowing(Entity entity, bool glowing) returns void
+    Flint.set_glowing(entity, glowing)
+end
+
+# Gives an entity a name that shows above it.
+function set_name(Entity entity, string name) returns void
+    Flint.set_name(entity, name)
+end
+
+# Whether an entity is sneaking.
+function is_sneaking(Entity entity) returns bool
+    return Flint.is_sneaking(entity)
+end
+
+# Whether an entity is sprinting.
+function is_sprinting(Entity entity) returns bool
+    return Flint.is_sprinting(entity)
+end
+
+# Whether an entity stands on something.
+function is_on_ground(Entity entity) returns bool
+    return Flint.is_on_ground(entity)
+end
+
+# Whether an entity looks at a block closer than `reach` blocks (see `looking_at`).
+function sees_block(Entity entity, double reach = 5.0) returns bool
+    return Flint.sees_block(entity, reach)
+end
+
+# The place an entity looks at: a block, or the air `reach` blocks away.
+function looking_at(Entity entity, double reach = 5.0) returns Place
+    return Flint.looking_at(entity, reach)
+end
+
+# Calls a function with every other entity closer than `radius` blocks, as `function(flint.Entity
+# entity, string data)`.
+function each_near(Entity entity, double radius, string handler, string data = "") returns void
+    Flint.each_near(entity, radius, handler, data)
+end
+
+# == Worlds and blocks ==
+
+# The main world.
+function overworld() returns World
+    return Flint.overworld()
+end
+
+# A world by its id: "overworld", "the_nether", "the_end", or a data pack's.
+function world_named(string name) returns World
+    return Flint.world_named(name)
+end
+
+# A world's id, such as "minecraft:overworld".
+function world_id(World world) returns string
+    return Flint.world_id(world)
+end
+
+# The place with these block coordinates.
+function place(World world, int x, int y, int z) returns Place
+    return Flint.place(world, x, y, z)
+end
+
+# The place some blocks away from another: east, up, south.
+function offset(Place place, int x, int y, int z) returns Place
+    return Flint.offset(place, x, y, z)
+end
+
+# The first free place above the ground here.
+function surface(Place place) returns Place
+    return Flint.surface(place)
+end
+
+# A place's block coordinate, east.
+function place_x(Place place) returns int
+    return Flint.place_x(place)
+end
+
+# A place's height.
+function place_y(Place place) returns int
+    return Flint.place_y(place)
+end
+
+# A place's block coordinate, south.
+function place_z(Place place) returns int
+    return Flint.place_z(place)
+end
+
+# The world a place is in.
+function place_world(Place place) returns World
+    return Flint.place_world(place)
+end
+
+# The id of the block at a place, such as "minecraft:stone".
+function block_at(Place place) returns string
+    return Flint.block_at(place)
+end
+
+# Puts a block at a place. States are written as in /setblock: "oak_log[axis=x]".
+function set_block(Place place, string block) returns void
+    Flint.set_block(place, block)
+end
+
+# Breaks the block at a place.
+function break_block(Place place, bool drops = true) returns void
+    Flint.break_block(place, drops)
+end
+
+# Fills the box between two places with a block, at most 1000000. Returns how many changed.
+function fill(Place from, Place to, string block) returns int
+    return Flint.fill(from, to, block)
+end
+
+# Creates an entity such as "zombie" at a place.
+function spawn(string kind, Place place) returns Entity
+    return Flint.spawn(kind, place)
+end
+
+# Drops a stack at a place.
+function drop(Place place, Stack stack) returns void
+    Flint.drop(place, stack)
+end
+
+# Makes an explosion; TNT has power 4.
+function explode(Place place, double power = 4.0, bool breaks = true) returns void
+    Flint.explode(place, power, breaks)
+end
+
+# Strikes lightning.
+function lightning(Place place) returns void
+    Flint.lightning(place)
+end
+
+# Shows particles such as "heart" or "flame" around a place.
+function particles(Place place, string particle, int count = 10, double spread = 0.5) returns void
+    Flint.particles(place, particle, count, spread)
+end
+
+# Plays a sound at a place, for everyone near it.
+function sound(Place place, string sound, double volume = 1.0, double pitch = 1.0) returns void
+    Flint.sound(place, sound, volume, pitch)
+end
+
+# The time of day in ticks: 0 is sunrise, 6000 noon, 18000 midnight.
+function time(World world) returns int
+    return Flint.time(world)
+end
+
+# Sets the time of day: ticks, or "day", "noon", "night", "midnight".
+function set_time(World world, string time) returns void
+    Flint.set_time(world, time)
+end
+
+# Whether it rains or snows.
+function is_raining(World world) returns bool
+    return Flint.is_raining(world)
+end
+
+# Changes the weather: "clear", "rain", or "thunder".
+function set_weather(World world, string weather) returns void
+    Flint.set_weather(world, weather)
+end
+
+# The world's seed.
+function seed(World world) returns int
+    return Flint.seed(world)
+end
+
+# == New items and blocks ==
+
+# Adds an item. `flint.item("ruby")` is "yourmod:ruby" in the game.
+function item(string name, int stack = 64) returns void
+    Flint.item(name, stack)
+end
+
+# Adds something to eat, which fills up to 20.
+function food_item(string name, int food, double saturation = 0.6, bool always = false) returns void
+    Flint.food_item(name, food, saturation, always)
+end
+
+# Adds a tool: a sword, pickaxe, axe, shovel, or hoe, as strong as wood, stone, copper, iron, gold,
+# diamond, or netherite. `flint.tool("ruby_sword", "sword", "diamond")`
+function tool(string name, string kind, string strength) returns void
+    Flint.tool(name, kind, strength)
+end
+
+# Adds a block and its item. Stone has hardness 1.5 and resistance 6; light is 0 to 15.
+function block(string name, double hardness = 1.5, double resistance = 6.0, int light = 0) returns void
+    Flint.block(name, hardness, resistance, light)
+end
+
+# Calls `function(flint.Player player, flint.Stack stack)` when a player right-clicks with this
+# item in hand: `flint.when_used("mymod:wand", "cast")`.
+function when_used(string item, string handler) returns void
+    Flint.when_used(item, handler)
+end
+
+# == Saved values and settings ==
+
+# Keeps a text in the world's files, across restarts. For one value per player, put
+# `flint.uuid(player)` in the name.
+function save_text(string name, string value) returns void
+    Flint.save_text(name, value)
+end
+
+# Reads what `save_text` kept.
+function load_text(string name, string fallback = "") returns string
+    return Flint.load_text(name, fallback)
+end
+
+# Keeps a whole number in the world's files.
+function save_int(string name, int value) returns void
+    Flint.save_int(name, value)
+end
+
+# Reads what `save_int` kept.
+function load_int(string name, int fallback = 0) returns int
+    return Flint.load_int(name, fallback)
+end
+
+# Keeps a number in the world's files.
+function save_number(string name, double value) returns void
+    Flint.save_number(name, value)
+end
+
+# Reads what `save_number` kept.
+function load_number(string name, double fallback = 0.0) returns double
+    return Flint.load_number(name, fallback)
+end
+
+# Keeps true or false in the world's files.
+function save_bool(string name, bool value) returns void
+    Flint.save_bool(name, value)
+end
+
+# Reads what `save_bool` kept.
+function load_bool(string name, bool fallback = false) returns bool
+    return Flint.load_bool(name, fallback)
+end
+
+# Whether a value is saved under this name.
+function is_saved(string name) returns bool
+    return Flint.is_saved(name)
+end
+
+# Forgets a saved value.
+function forget(string name) returns void
+    Flint.forget(name)
+end
+
+# A whole number that server owners can change in config/yourmod.cw, which is written with this
+# value the first time.
+function setting_int(string name, int fallback, string help = "") returns int
+    return Flint.setting_int(name, fallback, help)
+end
+
+# A number that server owners can change (see `setting_int`).
+function setting_number(string name, double fallback, string help = "") returns double
+    return Flint.setting_number(name, fallback, help)
+end
+
+# A text that server owners can change (see `setting_int`).
+function setting_text(string name, string fallback, string help = "") returns string
+    return Flint.setting_text(name, fallback, help)
+end
+
+# True or false, for server owners to change (see `setting_int`).
+function setting_bool(string name, bool fallback, string help = "") returns bool
+    return Flint.setting_bool(name, fallback, help)
+end
+
+# == Text ==
+
+# The whole number a text says, or `fallback` when it says none.
+function to_int(string text, int fallback = 0) returns int
+    return Flint.to_int(text, fallback)
+end
+
+# The number a text says, or `fallback` when it says none.
+function to_number(string text, double fallback = 0.0) returns double
+    return Flint.to_number(text, fallback)
+end
+
+# How many characters a text has.
+function length(string text) returns int
+    return Flint.length(text)
+end
+
+# Whether a text has another in it.
+function contains(string text, string part) returns bool
+    return Flint.contains(text, part)
+end
+
+# Whether a text starts with another.
+function starts_with(string text, string start) returns bool
+    return Flint.starts_with(text, start)
+end
+
+# A text in lower case.
+function lower(string text) returns string
+    return Flint.lower(text)
+end
+
+# A text in upper case.
+function upper(string text) returns string
+    return Flint.upper(text)
+end
+
+# A text with every `old` replaced.
+function replace(string text, string old, string by) returns string
+    return Flint.replace(text, old, by)
+end
+
+# One of the parts of a text between separators, from 0: `flint.part("a,b,c", ",", 1)` is "b".
+# Empty when there are not so many. With `part_count`, this walks through a list kept in one text.
+function part(string text, string separator, int index) returns string
+    return Flint.part(text, separator, index)
+end
+
+# How many parts a text has (see `part`); an empty text has none.
+function part_count(string text, string separator) returns int
+    return Flint.part_count(text, separator)
+end
+
+# == Tests ==
+
+# Fails the running test when the condition is false. `flint test` starts a server and calls every
+# function of tests.fw (or of the mod) whose name starts with `test_`.
+function expect(bool condition, string message = "expected to be true") returns void
+    Flint.expect(condition, message)
+end
+
+# Fails the running test when two texts differ; write other values as "{value}".
+function expect_equal(string actual, string expected) returns void
+    Flint.expect_equal(actual, expected)
+end
+
+# A pretend player at the spawn point with an empty inventory, for tests. A test function with a
+# `flint.Player` parameter is given one.
+function test_player(string name = "Tester") returns Player
+    return Flint.test_player(name)
+end
+
+# == Server and utilities ==
+
+# Writes a line to the log under the mod's name. (`print` does too.)
+function log(string message) returns void
+    Flint.log(message)
+end
+
+# Writes a warning to the log.
+function warn(string message) returns void
+    Flint.warn(message)
+end
+
+# Stops the server, saving the world.
+function stop_server() returns void
+    Flint.stop_server()
+end
+
+# Whether the game runs from `flint server`, `client`, `play`, or `dev`.
+function is_development() returns bool
+    return Flint.is_development()
+end
+
+# Whether another mod is installed, by its id.
+function has_mod(string mod) returns bool
+    return Flint.has_mod(mod)
+end
+
+# The running game version, such as "26.4.1".
+function game_version() returns string
+    return Flint.game_version()
+end
+
+# How long a tick takes, in milliseconds; over 50 the server falls behind.
+function tick_time() returns double
+    return Flint.tick_time()
+end
+
+# A random whole number from `low` to `high`, both included.
+function random_int(int low, int high) returns int
+    return Flint.random_int(low, high)
+end
+
+# A random number from `low` up to `high`.
+function random_number(double low, double high) returns double
+    return Flint.random_number(low, high)
+end
+
+# True with this chance, from 0.0 (never) to 1.0 (always).
+function chance(double chance) returns bool
+    return Flint.chance(chance)
+end
+
+# One of the texts separated by `|`, at random: `flint.pick("red|green|blue")`.
+function pick(string choices) returns string
+    return Flint.pick(choices)
+end
+
+# "ruby_sword" as people read it: "Ruby Sword".
+function pretty(string id) returns string
+    return Flint.pretty(id)
+end

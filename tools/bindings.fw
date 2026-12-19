@@ -1,0 +1,111 @@
+# Writes flint.fw and docs/api.md from java/polymorphia/flint/Flint.java, so the functions, their
+# comments, and their documentation are written once: flywheel tools/bindings.fw
+# With --check it only reports whether the files are up to date.
+import fs
+import io
+import regex
+
+const string[] CLASSES = ["Player", "Entity", "World", "Place", "Stack", "Menu"]
+const string HEADER = ("# Flint: Minecraft mods in Flywheel. See README.md for a start and docs/ for guides.\n"
+    + "# Written by tools/bindings.fw from java/polymorphia/flint/Flint.java; change that file instead.\n")
+
+function flywheel_type(string java) returns string
+    return "int" if java == "long" else "bool" if java == "boolean" else java.lower() if java == "String" else java
+end
+
+# Text of at most `width` columns a line, each starting with `prefix`.
+function wrap(string text, string prefix, int width) returns string
+    string result = ""
+    string line = prefix
+    for word in text.split() do
+        if line != prefix and line.length + word.length + 1 > width do
+            result += line.trim_end() + "\n"
+            line = prefix
+        end
+        line += word + " "
+    end
+    return result + line.trim_end() + "\n"
+end
+
+var root = fs.dirname(__dir__)
+var source = fs.read(fs.join(root, "java/polymorphia/flint/Flint.java"))
+string code = HEADER + "import java polymorphia.flint.Flint\n"
+for c in CLASSES do
+    code += "import java polymorphia.flint.{c}\n"
+end
+string api = ("# Functions\n\nEvery function of `import flint`, by subject. `flint docs WORD` searches this list.\n"
+    + "`flint.Player`, `flint.Entity`, `flint.World`, `flint.Place`, `flint.Stack`, and `flint.Menu` are the types;\n"
+    + "a `Player` can be given wherever an `Entity` is wanted.\n")
+
+int count = 0
+string comment = ""
+bool inside = false
+string declaration = ""
+for line in source.lines() do
+    var heading = regex.groups("^    // == (.*) ==$", line)
+    if heading != null do
+        code += "\n# == {heading[0]} ==\n"
+        api += "\n## {heading[0]}\n"
+        comment = ""
+    else if line.starts_with("    /** ") do
+        comment = line.slice(8)
+        inside = not line.ends_with("*/")
+    else if inside do
+        comment += " " + regex.replace("^\\s*\\*(?!/) ?", line, "")
+        inside = not line.ends_with("*/")
+    else if comment != "" and (declaration != "" or line.starts_with("    public static ")) do
+        declaration += line.trim() + " "
+        if not line.ends_with("{{") do
+            continue
+        end
+        var parts = regex.groups("^public static (\\w+) (\\w+)\\((.*)\\) \\{{ $", declaration)
+        declaration = ""
+        if parts == null do
+            io.write_error("cannot read: " + line + "\n")
+            return 1
+        end
+        string text = comment.replace("*/", "").trim()
+        map<string, string> defaults = {}
+        for item in regex.find_all(" ?\\[(\\w+) = ([^\\]]+)\\]", text) do
+            var d = regex.groups("\\[(\\w+) = ([^\\]]+)\\]", item)
+            if d != null do
+                defaults[d[0]] = d[1]
+                text = text.replace(item, "")
+            end
+        end
+        string[] parameters = []
+        string[] names = []
+        for p in parts[2].split(",") do
+            var words = p.split()
+            if words.length == 2 do
+                var fallback = " = " + defaults[words[1]] if words[1] in defaults else ""
+                parameters.push("{flywheel_type(words[0])} {words[1]}{fallback}")
+                names.push(words[1])
+            end
+        end
+        var result = parts[0]
+        var signature = "{parts[1]}({parameters.join(", ")})"
+        var returned = "void" if result == "void" else flywheel_type(result)
+        code += ("\n" + wrap(text, "# ", 100) + "function {signature} returns {returned}\n"
+            + "    {"" if result == "void" else "return "}Flint.{parts[1]}({names.join(", ")})\nend\n")
+        api += "\n### {parts[1]}\n\n```flywheel\n{signature}{"" if result == "void" else " returns " + returned}\n```\n\n" + wrap(text, "", 100)
+        count += 1
+        comment = ""
+    end
+end
+
+map<string, string> files = {"flint.fw": code, "docs/api.md": api}
+bool stale = false
+for name, text in files do
+    var path = fs.join(root, name)
+    if __args__.contains("--check") do
+        if not fs.exists(path) or fs.read(path) != text do
+            io.write_error("{name} is out of date: run flywheel tools/bindings.fw\n")
+            stale = true
+        end
+    else do
+        fs.write(path, text)
+    end
+end
+print "{count} functions"
+return 1 if stale else 0

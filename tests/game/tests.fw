@@ -1,0 +1,188 @@
+import flint
+import flint_tests
+import skills
+
+function at(int x, int y, int z) returns flint.Place
+    return flint.place(flint.overworld(), x, y, z)
+end
+
+function test_events_and_time()
+    flint.expect_equal("{flint_tests.started}", "1")
+    flint.expect(flint_tests.ticks >= 10)
+    flint.expect(flint.tick() >= 10)
+    flint.expect_equal("{flint_tests.jobs} {flint_tests.last_job}", "301 once")
+end
+
+function test_settings()
+    flint.expect_equal("{flint_tests.greeting} {flint_tests.limit}", "hello there 12")
+end
+
+function test_saved_values()
+    flint.save_int("coins", 41)
+    flint.save_int("coins", flint.load_int("coins") + 1)
+    flint.save_text("motto", "blåbær \"x\"")
+    flint.save_number("ratio", 0.5)
+    flint.save_bool("open", true)
+    flint.expect_equal("{flint.load_int("coins")} {flint.load_text("motto")} {flint.load_number("ratio")} {flint.load_bool("open")}",
+                       "42 blåbær \"x\" 0.5 true")
+    flint.forget("coins")
+    flint.expect(not flint.is_saved("coins"))
+    flint.expect_equal("{flint.load_int("coins", 7)}", "7")
+end
+
+function test_commands()
+    flint.run("tell_me a b c")
+    flint.expect_equal(flint_tests.given, "a b c")
+    flint.run("sum 1.5 2")
+    flint.expect_equal(flint_tests.given, "3.5")
+    flint.run("sum 1.5 2 true")
+    flint.expect_equal(flint_tests.given, "7")
+    flint.run("look 5 70 6 minecraft:stone flint_tests:ruby")
+    flint.expect_equal(flint_tests.given, "5 minecraft:stone flint_tests:ruby")
+end
+
+function test_command_as_player(flint.Player player)
+    flint_tests.given = ""
+    flint.run_as(player, "bank give @s 5")
+    flint.expect_equal(flint_tests.given, "")          # a selector needs an operator
+    flint.run_as(player, "whom")                       # left out: whoever ran it
+    flint.expect_equal(flint_tests.given, "Tester")
+end
+
+function test_inventory(flint.Player player)
+    flint.give(player, "diamond", 100)
+    flint.expect_equal("{flint.count_item(player, "diamond")}", "100")
+    flint.expect(flint.take(player, "diamond", 70))
+    flint.expect(not flint.take(player, "diamond", 31))
+    flint.expect_equal("{flint.count_item(player, "diamond")}", "30")
+    flint.clear_inventory(player)
+    flint.expect_equal("{flint.count_item(player, "diamond")}", "0")
+    var sword = flint.stack("flint_tests:ruby_sword")
+    flint.rename(sword, "&cRed")
+    flint.set_lore(sword, "one\ntwo")
+    flint.set_glint(sword)
+    flint.give_stack(player, sword)
+    flint.expect_equal(flint.item_id(flint.held(player)), "flint_tests:ruby_sword")
+    flint.expect_equal("{flint.count(flint.stack("flint_tests:ruby", 5))}", "5")
+    flint.stack("diamond_sword[enchantments={{sharpness:5}}]")
+end
+
+function test_player(flint.Player player)
+    flint.set_gamemode(player, "survival")
+    flint.expect_equal(flint.gamemode(player), "survival")
+    flint.set_food(player, 9)
+    flint.expect_equal("{flint.food(player)}", "9")
+    flint.add_levels(player, 3)
+    flint.expect_equal("{flint.level(player)}", "3")
+    flint.allow_flight(player, true)
+    flint.expect_equal(flint.name(player), "Tester")
+    flint.expect(flint.is_player(player))
+    flint.expect(flint.ready(player, "x", 5.0))
+    flint.expect(not flint.ready(player, "x", 5.0))
+end
+
+function test_messages(flint.Player player)
+    flint.tell(player, "&aGreen && plain")
+    flint.broadcast("to everyone")
+    flint.actionbar(player, "short")
+    flint.title(player, "Big", "small", 1.0)
+    flint.sidebar(player, "Score", "a\nb")
+    flint.sidebar(player, "Score", "")
+    flint.bossbar(player, "boss", "Boss", 0.5, "red")
+    flint.remove_bossbar(player, "boss")
+    flint.hud(player, "x", "text", 1, 2)
+    flint.play_sound(player, "block.note_block.pling")
+end
+
+function test_menu(flint.Player player)
+    var menu = flint.menu("Shop", 3)
+    flint.button(menu, 13, flint.stack("diamond"), "heal_up", "10")
+    flint.button(menu, 0, flint.stack("stone"))
+    flint.open(player, menu)
+    flint.close(player)
+end
+
+function test_entities(flint.Player player)
+    var pig = flint.spawn("pig", at(3, 100, 3))
+    flint.expect_equal(flint.kind(pig), "minecraft:pig")
+    flint.set_name(pig, "Piggy")
+    flint.expect_equal(flint.name(pig), "Piggy")
+    flint.teleport(pig, 10.5, 101.0, 4.5)
+    flint.expect_equal("{flint.x(pig)} {flint.y(pig)} {flint.z(pig)}", "10.5 101 4.5")
+    flint.effect(pig, "speed", 10.0, 2)
+    flint.expect(flint.has_effect(pig, "speed"))
+    flint.clear_effects(pig)
+    flint.expect(not flint.has_effect(pig, "speed"))
+    flint.burn(pig, 2.0)
+    flint.launch(pig, 0.0, 1.0, 0.0)
+    flint.set_glowing(pig, true)
+    flint_tests.heard = ""
+    flint.damage(pig, 60.0)                             # the mod's handler refuses 50 and more
+    flint.expect_equal("{flint.health(pig)}", "10")
+    flint.damage(pig, 4.0)
+    flint.expect_equal("{flint.health(pig)} of {flint.max_health(pig)}", "6 of 10")
+    flint.heal(pig)
+    flint.teleport_to(player, flint.place_of(pig))
+    flint.expect(flint.distance(player, pig) < 2.0)
+    flint_tests.near = 0
+    flint.each_near(player, 5.0, "found")
+    flint.expect_equal("{flint_tests.near}", "1")
+    flint.kill(pig)
+    flint.expect(flint.contains(flint_tests.heard, "death minecraft:pig"), flint_tests.heard)
+    flint.remove(flint.spawn("zombie", at(0, 100, 0)))
+end
+
+function test_blocks()
+    var here = at(0, 120, 0)
+    flint.set_block(here, "flint_tests:ruby_block")
+    flint.expect_equal(flint.block_at(here), "flint_tests:ruby_block")
+    flint.break_block(here)
+    flint.expect_equal(flint.block_at(here), "minecraft:air")
+    flint.expect_equal("{flint.fill(here, flint.offset(here, 2, 1, 2), "stone")}", "18")
+    flint.expect_equal("{flint.place_y(flint.surface(here))}", "122")
+    flint.expect_equal("{flint.fill(here, flint.offset(here, 2, 1, 2), "oak_log[axis=x]")}", "18")
+    flint.explode(here, 2.0)
+    flint.drop(here, flint.stack("flint_tests:ruby_pie"))
+    flint.particles(here, "heart")
+    flint.sound(here, "block.stone.break")
+    flint.lightning(here)
+end
+
+function test_world()
+    flint.set_time(flint.overworld(), "6000")
+    flint.expect_equal("{flint.time(flint.overworld())}", "6000")
+    flint.set_weather(flint.overworld(), "rain")
+    flint.set_weather(flint.overworld(), "clear")
+    flint.expect_equal(flint.world_id(flint.world_named("the_nether")), "minecraft:the_nether")
+end
+
+function test_recipes_and_drops(flint.Player player)
+    flint.run("recipe give @a flint_tests:ruby_sword")
+    flint.run("loot spawn 0 150 0 loot flint_tests:blocks/ruby_block")
+    flint_tests.near = 0
+    flint.teleport(player, 0.5, 150.0, 0.5)
+    flint.each_near(player, 3.0, "found")
+    flint.expect_equal("{flint_tests.near}", "1")
+end
+
+function test_text()
+    flint.expect_equal("{flint.to_int(" 12 ")} {flint.to_int("x", 3)} {flint.to_number("1.5")}", "12 3 1.5")
+    flint.expect_equal("{flint.length("blå")} {flint.upper("a")}{flint.lower("B")} {flint.replace("aba", "a", "c")}", "3 Ab cbc")
+    flint.expect_equal("{flint.part("a,b,c", ",", 1)}{flint.part_count("a,b,c", ",")}{flint.part("a", ",", 4)}", "b3")
+    flint.expect(flint.contains("abc", "bc") and flint.starts_with("abc", "ab"))
+end
+
+function test_utilities()
+    flint.expect_equal(flint.pretty("ruby_sword"), "Ruby Sword")
+    flint.expect(flint.chance(1.0) and not flint.chance(0.0))
+    var n = flint.random_int(3, 5)
+    flint.expect(n >= 3 and n <= 5)
+    flint.expect_equal(flint.pick("a|a"), "a")
+    flint.expect(flint.has_mod("fabric-api") and not flint.has_mod("nope"))
+    flint.expect(flint.is_development())
+    flint.expect_equal(flint.game_version(), "26.4.1")
+end
+
+function test_handlers_in_other_modules(flint.Player player)
+    flint.each_player("heal_up", "10")                  # skills.fw has it, and flint.heal is not it
+    end

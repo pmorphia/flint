@@ -1,0 +1,109 @@
+# The flint command's parts that need neither the game nor the network.
+import fs
+import json
+import os
+import testing
+import "../tool/game.fw"
+import "../tool/project.fw"
+import "../tool/settings.fw"
+
+var root = fs.join(fs.temp_dir(), "flint-test-{os.pid()}")
+
+function make(map<string, string> files) returns project.Project
+    if fs.exists(root) do
+        fs.remove_all(root)
+    end
+    for name, text in files do
+        fs.mkdir(fs.dirname(fs.join(root, name)))
+        fs.write(fs.join(root, name), text)
+    end
+    return project.open(root)
+end
+
+const string JAR = "# Jar\n\n> id = demo\n\n# Flint\n\n> mods = a, b\n"
+
+function test_settings_are_changed_in_place()
+    var p = make({"jar.cw": "About it.\n\n" + JAR})
+    p.set("Jar", "id", "other")
+    p.set("Jar", "version", "2")
+    p.set("Server", "pvp", "false")
+    testing.assert_equal(fs.read(p.path("jar.cw")),
+        "About it.\n\n# Jar\n\n> id = other\n\n> version = 2\n\n# Flint\n\n> mods = a, b\n\n# Server\n\n> pvp = false\n")
+    testing.assert_equal(p.list("Flint", "mods").join("+"), "a+b")
+    testing.assert_equal(p.get("Server", "pvp"), "false")
+    fs.remove_all(root)
+end
+
+function test_the_main_file()
+    var p = make({"jar.cw": JAR, "thing.fw": "", "tests.fw": ""})
+    testing.assert_equal(p.main(), "thing.fw")
+    fs.write(p.path("demo.fw"), "")
+    testing.assert_equal(p.main(), "demo.fw")
+    fs.remove_all(root)
+end
+
+function test_resources()
+    var p = make({"jar.cw": JAR, "demo.fw": "flint.item(\"ruby\")\nflint.tool(\"ruby_axe\", \"axe\", \"iron\")\nflint.block(\"ruby_ore\")\n",
+        "assets/textures/item/ruby.png": "", "assets/textures/item/ruby_axe.png": "", "assets/textures/block/ruby_ore.png": "",
+        "assets/lang/en_us.json": "{{\"item.demo.ruby\": \"Red Gem\"}}", "data/x.json": "1", "resources/data/c/y.json": "2",
+        "recipes.cw": "# ruby\n\n> smelt = ruby_ore\n\n> seconds = 4\n\n# ruby_axe\n\n> shape = RR / .S\n\n> R = ruby\n\n> S = #planks\n\n# more\n\n> makes = ruby\n\n> from = ruby_ore, dirt\n\n> count = 2\n"})
+    var files = project.resources(p)
+    for name, text in files do
+        if name.ends_with(".json") do
+            json.parse(text)              # every file is JSON
+        end
+    end
+    testing.assert(files["assets/demo/models/item/ruby_axe.json"].contains("item/handheld"))
+    testing.assert(files["assets/demo/models/item/ruby.json"].contains("item/generated"))
+    var names = json.parse(files["assets/demo/lang/en_us.json"])
+    testing.assert_equal(game.text(names, "item.demo.ruby"), "Red Gem")
+    testing.assert_equal(game.text(names, "block.demo.ruby_ore"), "Ruby Ore")
+    testing.assert_equal(files["data/demo/x.json"] + files["data/c/y.json"], "12")
+    var smelt = json.parse(files["data/demo/recipe/ruby.json"])
+    testing.assert_equal(game.text(smelt, "ingredient"), "demo:ruby_ore")
+    testing.assert_equal(json.as_int(json.get(smelt, "cookingtime")), 80)
+    var axe = files["data/demo/recipe/ruby_axe.json"]
+    testing.assert(axe.contains("\" S\"") and axe.contains("#minecraft:planks"))
+    testing.assert(files["data/demo/recipe/more.json"].contains("\"minecraft:dirt\""))
+    testing.assert("data/demo/loot_table/blocks/ruby_ore.json" in files)
+    fs.remove_all(root)
+end
+
+function test_recipe_mistakes()
+    var p = make({"jar.cw": JAR, "demo.fw": "", "recipes.cw": "# ruby\n\n> shape = RX\n\n> R = dirt\n"})
+    var e = testing.expect_error(game.Problem, function() => print(project.resources(p)))
+    testing.assert_equal(e.message, "recipes.cw, section ruby: what is X? Add `> X = some_item`")
+    fs.remove_all(root)
+end
+
+function test_unknown_handlers()
+    var p = make({"jar.cw": JAR, "demo.fw": "flint.on(\"join\", \"hi\")\nflint.command(\"a <b:int>\", \"oops\", op=true)\n# flint.on(\"x\", \"y\")\n",
+        "more.fw": "function hi()\nend\n"})
+    var found = project.unknown_handlers(p)
+    testing.assert_equal(found.length, 1)
+    testing.assert(found[0].ends_with("demo.fw:2: there is no function named 'oops'"), found[0])
+    fs.remove_all(root)
+end
+
+function test_offline_id()
+    # What Java's UUID.nameUUIDFromBytes gives, as the game uses it.
+    testing.assert_equal(game.offline_id("Notch"), "b50ad385-829d-3141-a216-7e7d7539ba7f")
+end
+
+function test_release()
+    var root_ = fs.dirname(__dir__)
+    var version = game.release(fs.join(root_, "java"))
+    testing.assert(version != "0.0.0", version)
+    testing.assert(fs.read(fs.join(root_, "pulley.toml")).contains("-" + version.split(".")[1]), version)
+end
+
+function test_maven_path()
+    testing.assert_equal(game.maven_path("org.ow2.asm:asm:9.10.1"), "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar")
+end
+
+function test_bindings_are_up_to_date()
+    var here = fs.dirname(__dir__)
+    var compiler = os.env("FLYWHEEL_COMPILER")
+    var r = os.run([compiler if compiler != "" else "flywheel", fs.join(here, "tools/bindings.fw"), "--", "--check"])
+    testing.assert_equal(r.status, 0, r.stderr)
+end

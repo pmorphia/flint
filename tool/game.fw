@@ -1,0 +1,474 @@
+# The game: downloads Minecraft, Fabric, and mods into a cache, builds Flint's runtime against
+# them, and starts servers and clients.
+import compress
+import crypto
+import fs
+import io
+import json
+import os
+import regex
+import time
+
+const string LATEST = "26.4.1"          # the Minecraft version Flint is written for
+const string META = "https://meta.fabricmc.net/v2/versions/loader/"
+const string MAVEN = "https://maven.fabricmc.net/"
+const string VERSIONS = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+const string ASSETS = "https://resources.download.minecraft.net/"
+const string MODRINTH = "https://api.modrinth.com/v2/"
+const string SEPARATOR = ";" if __os__ == "windows" else ":"
+
+error Problem
+
+# One file to download; `sha1` may be empty when the server doesn't say.
+class Download
+    string url
+    string path
+    string sha1
+end
+
+# Everything needed to start one Minecraft version.
+class Game
+    string version
+    string loader
+    string api
+    int java
+    string home
+    string[] server        # classpaths
+    string[] client
+    string asset_index
+end
+
+function cache() returns string
+    var own = os.env("FLINT_HOME")
+    if own != "" do
+        return fs.absolute(own)
+    end
+    # With / on Windows too: a backslash would be an escape in curl's configuration.
+    var base = (os.env("LOCALAPPDATA") if __os__ == "windows" else os.env("XDG_CACHE_HOME")).replace("\\", "/")
+    return fs.join(base if base != "" else fs.join(os.env("HOME"), ".cache"), "flint")
+end
+
+function say(string text)
+    print text
+    io.flush()
+end
+
+# Downloads the files that aren't there yet, many at once. Each is checked and then renamed, so
+# a file at its path is always complete.
+function fetch(Download[] files, string what)
+    Download[] missing = []
+    map<string, bool> seen = {}
+    for f in files do
+        if not (f.path in seen) and not fs.exists(f.path) do
+            seen[f.path] = true
+            missing.push(f)
+        end
+    end
+    if missing.length == 0 do
+        return
+    end
+    say("downloading {what} ({missing.length} {"file" if missing.length == 1 else "files"})")
+    fs.mkdir(cache())
+    var list = fs.join(cache(), "downloads-{os.pid()}.txt")
+    string config = ""
+    for f in missing do
+        config += "url = \"{f.url}\"\noutput = \"{f.path}.part\"\n"
+    end
+    fs.write(list, config)
+    defer fs.remove(list)
+    var r = os.run(["curl", "--config", list, "--parallel", "--parallel-max", "32", "--fail", "--silent",
+                    "--show-error", "--location", "--create-dirs", "--retry", "3", "--user-agent", "flint"])
+    for f in missing do
+        var part = f.path + ".part"
+        if not fs.exists(part) do
+            throw Problem with "could not download {f.url}: {r.stderr.trim()}"
+        end
+        if f.sha1 != "" and crypto.sha1(fs.read(part)) != f.sha1 do
+            fs.remove(part)
+            throw Problem with "{f.url} arrived damaged; try again"
+        end
+        if r.status != 0 and f.sha1 == "" do     # nothing says whether it is whole
+            fs.remove(part)
+            throw Problem with "could not download {f.url}: {r.stderr.trim()}"
+        end
+        fs.move(part, f.path)
+    end
+end
+
+function get_text(string url) returns string
+    var r = os.run(["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3", "--globoff",
+                    "--user-agent", "flint", url])
+    if r.status != 0 do
+        throw Problem with "could not read {url}: {r.stderr.trim()}"
+    end
+    return r.stdout
+end
+
+function text(json.value v, string key) returns string
+    return json.as_string(json.get(v, key))
+end
+
+# "group:name:version" as a path in a Maven repository.
+function maven_path(string coordinates) returns string
+    var p = coordinates.split(":")
+    var classifier = "-" + p[3] if p.length > 3 else ""
+    return "{p[0].replace(".", "/")}/{p[1]}/{p[2]}/{p[1]}-{p[2]}{classifier}.jar"
+end
+
+# Whether a library or argument applies to this system.
+function allowed(json.value item) returns bool
+    if not json.has(item, "rules") do
+        return true
+    end
+    bool yes = false
+    for rule in json.items(json.get(item, "rules")) do
+        bool fits = not json.has(rule, "features")
+        if json.has(rule, "os") do
+            var system = json.get(rule, "os")
+            if json.has(system, "name") and text(system, "name") != ("osx" if __os__ == "macos" else __os__) do
+                fits = false
+            end
+            if json.has(system, "arch") and text(system, "arch") != __arch__ do
+                fits = false
+            end
+        end
+        if fits do
+            yes = text(rule, "action") == "allow"
+        end
+    end
+    return yes
+end
+
+# Which loader and Fabric API go with a Minecraft version, and the version's own description.
+# Kept until `refresh`, so everything works offline after the first time.
+function describe(string version, bool refresh) returns json.value
+    var home = fs.join(cache(), version)
+    var file = fs.join(home, "flint.json")
+    if fs.exists(file) and not refresh do
+        return json.load(file)
+    end
+    string url = ""
+    for v in json.items(json.get(json.parse(get_text(VERSIONS)), "versions")) do
+        if text(v, "id") == version do
+            url = text(v, "url")
+        end
+    end
+    if url == "" do
+        throw Problem with "there is no Minecraft version {version}"
+    end
+    var loaders = json.items(json.parse(get_text(META + version + "?limit=1")))
+    if loaders.length == 0 do
+        throw Problem with "Fabric does not support Minecraft {version}"
+    end
+    var loader = text(json.get(loaders[0], "loader"), "version")
+    string api = ""
+    var releases = get_text(MAVEN + "net/fabricmc/fabric-api/fabric-api/maven-metadata.xml")
+    for line in releases.lines() do
+        var found = regex.groups("<version>(.*)</version>", line)
+        if found != null and found[0].ends_with("+" + version) do
+            api = found[0]
+        end
+    end
+    if api == "" do
+        throw Problem with "there is no Fabric API for Minecraft {version}"
+    end
+    fs.mkdir(home)
+    fs.write(file, "{{\"loader\": {json.encode(loader)}, \"api\": {json.encode(api)}, \"game\": {get_text(url)},\n"
+        + "\"server\": {get_text("{META}{version}/{loader}/server/json")},\n"
+        + "\"client\": {get_text("{META}{version}/{loader}/profile/json")}}}")
+    return json.load(file)
+end
+
+function fabric_libraries(json.value profile, Download[] files) returns string[]
+    string[] paths = []
+    for lib in json.items(json.get(profile, "libraries")) do
+        var path = maven_path(text(lib, "name"))
+        var target = fs.join(cache(), "libraries", path)
+        files.push(Download(text(lib, "url") + path, target, text(lib, "sha1") if json.has(lib, "sha1") else ""))
+        paths.push(target)
+    end
+    return paths
+end
+
+# Downloads what a version needs: always the server and the classes to compile with, and the
+# client's libraries, sounds, and textures when it is to be started.
+function prepare(string version, bool play = false, bool refresh = false, bool sounds = true) returns Game
+    var all = describe(version, refresh)
+    var home = fs.join(cache(), version)
+    var game = json.get(all, "game")
+    var downloads = json.get(game, "downloads")
+    var api = text(all, "api")
+    Download[] files = []
+    var server = fabric_libraries(json.get(all, "server"), files)
+    var client = fabric_libraries(json.get(all, "client"), files)
+    var api_path = "net/fabricmc/fabric-api/fabric-api/{api}/fabric-api-{api}.jar"
+    files.push(Download(MAVEN + api_path, fs.join(home, "fabric-api-{api}.jar"), ""))
+    for side in ["server", "client"] do
+        var d = json.get(downloads, side)
+        files.push(Download(text(d, "url"), fs.join(home, side + ".jar"), text(d, "sha1")))
+    end
+    for lib in json.items(json.get(game, "libraries")) do
+        if not allowed(lib) do
+            continue
+        end
+        var d = json.get(json.get(lib, "downloads"), "artifact")
+        var target = fs.join(cache(), "libraries", text(d, "path"))
+        client.push(target)
+        if play do
+            files.push(Download(text(d, "url"), target, text(d, "sha1")))
+        end
+    end
+    client.push(fs.join(home, "client.jar"))
+    fetch(files, "Minecraft {version}" + (" and its client" if play else ""))
+
+    # The server comes as a jar of jars.
+    var unpacked = fs.join(home, "server")
+    if not fs.exists(unpacked) do
+        unzip(fs.join(home, "server.jar"), unpacked, "META-INF/")
+    end
+    for directory in ["versions", "libraries"] do
+        for name in fs.walk(fs.join(unpacked, "META-INF", directory)) do
+            if name.ends_with(".jar") do
+                server.push(fs.join(unpacked, "META-INF", directory, name))
+            end
+        end
+    end
+    var modules = fs.join(home, "fabric-api-" + api)
+    if not fs.exists(modules) do
+        unzip(fs.join(home, "fabric-api-{api}.jar"), modules, "META-INF/jars/")
+    end
+
+    var index = json.get(game, "assetIndex")
+    if play do
+        var assets = fs.join(cache(), "assets")
+        var index_file = fs.join(assets, "indexes", text(index, "id") + ".json")
+        fetch([Download(text(index, "url"), index_file, text(index, "sha1"))], "the list of sounds and languages")
+        var objects = json.get(json.load(index_file), "objects")
+        Download[] wanted = []
+        map<string, bool> seen = {}
+        for name in json.keys(objects) do
+            var hash = text(json.get(objects, name), "hash")
+            if hash in seen or (not sounds and name.contains("/sounds/")) do
+                continue
+            end
+            seen[hash] = true
+            var path = hash[0..1] + "/" + hash
+            wanted.push(Download(ASSETS + path, fs.join(assets, "objects", path), hash))
+        end
+        fetch(wanted, "sounds and languages")
+    end
+    return Game(version, text(all, "loader"), api, json.as_int(json.get(json.get(game, "javaVersion"), "majorVersion")),
+                home, server, client, text(index, "id"))
+end
+
+
+# Unpacks the files of an archive whose names start with `prefix`.
+function unzip(string archive, string directory, string prefix)
+    var part = directory + ".part"
+    if fs.exists(part) do
+        fs.remove_all(part)
+    end
+    for name, data in compress.unzip(fs.read(archive)) do
+        if name.starts_with(prefix) and not name.contains("..") do
+            fs.mkdir(fs.dirname(fs.join(part, name)))
+            fs.write(fs.join(part, name), data)
+        end
+    end
+    fs.move(part, directory)
+end
+
+# The version of the JDK in a directory ("" looks in PATH), or 0.
+function java_version(string home) returns int
+    var exe = fs.join(home, "bin", "javac") if home != "" else "javac"
+    try
+        var found = regex.groups("javac (\\d+)", os.run([exe, "-version"]).stdout)
+        return int(found[0]) if found != null else 0
+    catch Error e
+        return 0
+    end
+end
+
+# A JDK of at least this version: JAVA_HOME, then PATH, then the usual places. "" is the one in PATH.
+function find_java(int wanted) returns string?
+    var own = os.env("JAVA_HOME")
+    if own != "" and java_version(own) >= wanted do
+        return own
+    end
+    if java_version("") >= wanted do
+        return ""
+    end
+    for place in ["/usr/lib/jvm", "/Library/Java/JavaVirtualMachines", "C:/Program Files/Java",
+                  "C:/Program Files/Eclipse Adoptium", fs.join(os.env("HOME"), ".sdkman/candidates/java")] do
+        if not fs.is_dir(place) do
+            continue
+        end
+        for name in fs.list(place) do
+            var home = fs.join(place, name)
+            if fs.is_dir(fs.join(home, "Contents/Home")) do
+                home = fs.join(home, "Contents/Home")
+            end
+            if java_version(home) >= wanted do
+                return home
+            end
+        end
+    end
+    return null
+end
+
+# The path of a JDK program such as "java".
+function tool(string name, int wanted) returns string
+    var home = find_java(wanted)
+    if home == null do
+        throw Problem with "this needs a JDK, version {wanted} or later (https://adoptium.net); set JAVA_HOME if it is in an unusual place"
+    end
+    return fs.join(home, "bin", name) if home != "" else name
+end
+
+# Flint's version as the game compares them: of two mods that bring Flint along, the newer one is
+# used. "alpha-2" is 1.2.0, as pulley counts.
+function release(string source) returns string
+    var found = regex.groups("\nversion = \"([a-z]+)-(\\d+)\"", fs.read(fs.join(fs.dirname(source), "pulley.toml")))
+    if found == null do
+        return "0.0.0"
+    end
+    var stage = ["alpha", "beta", "gamma", "delta", "epsilon"].index_of(found[0]) + 1
+    return "{stage}.{found[1]}.0"
+end
+
+# Whether a program can be started at all.
+function installed(string[] command) returns bool
+    try
+        return os.run(command).status == 0
+    catch ProcessError e
+        return false
+    end
+end
+
+# Flint's runtime, compiled for this game: built once for each state of its source.
+function runtime(Game game, string source) returns string
+    var directory = fs.join(source, "polymorphia/flint")
+    string everything = game.api + release(source) + fs.read(fs.join(source, "fabric.mod.json"))
+    string[] files = []
+    for name in fs.list(directory) do
+        files.push(fs.join(directory, name))
+        everything += fs.read(fs.join(directory, name))
+    end
+    var key = crypto.sha1(everything)[0..11]
+    var jar = fs.join(game.home, "flint-{key}.jar")
+    if fs.exists(jar) do
+        return jar
+    end
+    say("building Flint's runtime for Minecraft {game.version}")
+    string[] classpath = [fs.join(game.home, "client.jar")]
+    classpath.extend(game.server)
+    var modules = fs.join(game.home, "fabric-api-" + game.api, "META-INF/jars")
+    for name in fs.list(modules) do
+        classpath.push(fs.join(modules, name))
+    end
+    var out = fs.join(game.home, "flint-{key}-{os.pid()}")
+    fs.mkdir(out)
+    defer fs.remove_all(out)
+    string[] command = [tool("javac", game.java), "--release", string(game.java), "-g", "-nowarn", "-proc:none", "-d", out,
+                        "-cp", classpath.join(SEPARATOR)]
+    command.extend(files)
+    var r = os.run(command)
+    if r.status != 0 do
+        throw Problem with "Flint's runtime does not compile for Minecraft {game.version}; it is written for {LATEST}\n{r.stderr}"
+    end
+    map<string, string> content = {}
+    var about = fs.read(fs.join(source, "fabric.mod.json"))
+    content["fabric.mod.json"] = about.replace("MINECRAFT", game.version).replace("VERSION", "{release(source)}+{key}")
+    for name in fs.walk(out) do
+        if name.ends_with(".class") do
+            content[name] = fs.read(fs.join(out, name))
+        end
+    end
+    fs.write(jar + ".part", compress.zip(content))
+    fs.move(jar + ".part", jar)
+    return jar
+end
+
+# The id the game gives a player who is not signed in: "xxxxxxxx-xxxx-3xxx-xxxx-xxxxxxxxxxxx".
+function offline_id(string name) returns string
+    var h = crypto.md5("OfflinePlayer:" + name)
+    var variant = "89ab89ab89ab89ab"["0123456789abcdef".find(h[16..16])]
+    return "{h[0..7]}-{h[8..11]}-3{h[13..15]}-{variant}{h[17..19]}-{h[20..31]}"
+end
+
+# The command that starts a server in a directory, with these mods.
+function server_command(Game game, string[] mods, string memory, string[] options) returns string[]
+    string[] command = [tool("java", game.java), "-Xmx" + memory, "-Dfabric.development=false", "-Dflint.development=true",
+                        "-Dfabric.addMods=" + mods.join(SEPARATOR)]
+    command.extend(options)
+    command.extend(["-cp", game.server.join(SEPARATOR), "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui"])
+    return command
+end
+
+function client_command(Game game, string[] mods, string memory, string directory, string name, string[] options,
+                        string[] java_options) returns string[]
+    var natives = fs.join(directory, "natives")
+    for part in ["java", "jna", "lwjgl", "netty"] do
+        fs.mkdir(fs.join(natives, part))
+    end
+    string[] command = [tool("java", game.java), "-Xmx" + memory, "-Dflint.development=true",
+        "-Dfabric.addMods=" + mods.join(SEPARATOR), "-XX:StackShadowPages=32", "--enable-native-access=ALL-UNNAMED",
+        "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED", "-Djava.library.path=" + fs.join(natives, "java"),
+        "-Djna.tmpdir=" + fs.join(natives, "jna"), "-Dorg.lwjgl.system.SharedLibraryExtractPath=" + fs.join(natives, "lwjgl"),
+        "-Dio.netty.native.workdir=" + fs.join(natives, "netty"), "-Dminecraft.launcher.brand=flint"]
+    if __os__ == "macos" do
+        command.push("-XstartOnFirstThread")
+    end
+    command.extend(java_options)
+    command.extend(["-cp", game.client.join(SEPARATOR), "net.fabricmc.loader.impl.launch.knot.KnotClient",
+        "--username", name, "--version", game.version, "--gameDir", directory, "--assetsDir", fs.join(cache(), "assets"),
+        "--assetIndex", game.asset_index, "--uuid", offline_id(name).replace("-", ""), "--accessToken", "0",
+        "--versionType", "flint"])
+    command.extend(options)
+    return command
+end
+
+# The newest release of a Modrinth mod for a game version: its file, and the mods it requires.
+function modrinth(string mod, string version, string directory) returns [Download, string[]]
+    string answer = ""
+    try
+        answer = get_text(MODRINTH + "project/{mod}/version?loaders=%5B%22fabric%22%5D&game_versions=%5B%22{version}%22%5D")
+    catch Problem e
+        if e.message.contains("404") do
+            throw Problem with "there is no mod '{mod}' on modrinth.com"
+        end
+        throw e
+    end
+    var found = json.items(json.parse(answer))
+    if found.length == 0 do
+        throw Problem with "{mod} has no Fabric release for Minecraft {version} on Modrinth"
+    end
+    var files = json.items(json.get(found[0], "files"))
+    var file = files[0]
+    for f in files do
+        if json.as_bool(json.get(f, "primary")) do
+            file = f
+        end
+    end
+    string[] needs = []
+    for d in json.items(json.get(found[0], "dependencies")) do
+        if text(d, "dependency_type") == "required" and not json.is_null(json.get(d, "project_id")) do
+            var slug = text(json.parse(get_text(MODRINTH + "project/" + text(d, "project_id"))), "slug")
+            if slug != "fabric-api" do
+                needs.push(slug)
+            end
+        end
+    end
+    return [Download(text(file, "url"), fs.join(directory, mod + ".jar"), text(json.get(file, "hashes"), "sha1")), needs]
+end
+
+# Waits for a started server to say it is ready; false when it ended or took too long.
+function wait_ready(int pid, string log, double limit = 180.0) returns bool
+    var start = time.monotonic()
+    while time.elapsed(start) < limit and os.alive(pid) do
+        if fs.exists(log) and regex.contains("Done \\([0-9.,]+s\\)!", fs.read(log)) do
+            return true
+        end
+        time.sleep(0.25)
+    end
+    return false
+end

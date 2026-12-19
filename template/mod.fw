@@ -1,0 +1,28 @@
+# MODNAME. `flint dev --client` runs it; `flint docs WORD` looks functions up.
+import flint
+
+# New things. Their pictures are in assets/textures, their recipes in recipes.cw.
+flint.item("ruby")
+flint.tool("ruby_sword", "sword", "diamond")
+flint.block("ruby_block")
+
+flint.on("join", "welcome")
+flint.on("break_block", "find_ruby")
+flint.command("rubies", "count_rubies")
+
+var luck = flint.setting_number("luck", 0.1, "The chance, from 0.0 to 1.0, that a broken stone has a ruby in it.")
+
+function welcome(flint.Player player)
+    flint.title(player, "&cMODNAME", "Break some stone, {flint.name(player)}")
+end
+
+function find_ruby(flint.Player player, flint.Place place, string block)
+    if block == "minecraft:stone" and flint.chance(luck) do
+        flint.drop(place, flint.stack("MODID:ruby"))
+        flint.play_sound(player, "block.amethyst_block.chime")
+    end
+end
+
+function count_rubies(flint.Player player) returns string
+    return "You have &c{flint.count_item(player, "MODID:ruby")}&r rubies"
+end

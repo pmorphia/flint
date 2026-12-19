@@ -1,0 +1,62 @@
+# Reads and changes the Cogwheel files Flint uses: `# Section` headings and `> key = value` lines.
+# (The cogwheel module does much more, but an older copy of it in a project's packages would be
+# found before the one in the compiler, and need not work with it.)
+import fs
+
+class Section
+    string name
+    map<string, string> entries
+
+    function get_or(string key, string fallback) returns string
+        return this.entries[key] if key in this.entries else fallback
+    end
+end
+
+function sections(string path) returns Section[]
+    Section[] found = []
+    for line in fs.read(path).lines() do
+        if line.starts_with("#") and line.contains(" ") do
+            found.push(Section(line.slice(line.find(" ")).trim(), {}))
+        else if line.starts_with(">") and line.contains("=") and found.length > 0 do
+            var at = line.find("=")
+            found[found.length - 1].entries[line[1..<at].trim()] = line.slice(at + 1).trim()
+        end
+    end
+    return found
+end
+
+# Changes an entry in place, or adds it at the end of its section, leaving the rest as it is.
+function change(string path, string section, string key, string value)
+    string[] lines = fs.read(path).trim_end().split("\n")
+    var entry = "> {key} = {value}"
+    bool inside = false
+    int last = -1
+    for i in 0..<lines.length do
+        var line = lines[i]
+        if line.starts_with("#") do
+            inside = line.slice(line.find(" ") if line.contains(" ") else line.length).trim() == section
+        end
+        if inside do
+            if line.starts_with(">") and line.contains("=") and line[1..<line.find("=")].trim() == key do
+                lines[i] = entry
+                fs.write(path, lines.join("\n") + "\n")
+                return
+            end
+            if line.trim() != "" do
+                last = i
+            end
+        end
+    end
+    string[] result = []
+    for i in 0..<lines.length do
+        result.push(lines[i])
+        if i == last do
+            result.push("")
+            result.push(entry)
+        end
+    end
+    if last < 0 do
+        result.push("\n# {section}\n\n{entry}")
+    end
+    fs.write(path, result.join("\n") + "\n")
+end

@@ -1,0 +1,505 @@
+# The flint command: starts mods, builds them, and runs the game with them. `flint --help` lists
+# what it does; docs/command.md explains it.
+import ansi
+import cli
+import fs
+import io
+import json
+import os
+import regex
+import time
+import .tool.game
+import .tool.project
+import .tool.settings
+
+const string HERE = __dir__
+
+function good(string text)
+    game.say(ansi.green("✓ ") + text)
+end
+
+# The game a project wants, with its Java and Flint's runtime ready.
+function prepare(project.Project p, bool play = false, bool sounds = true, bool refresh = false) returns game.Game
+    return game.prepare(p.minecraft(), play, refresh, sounds)
+end
+
+function build(project.Project p, game.Game g, bool testing = false) returns string
+    return project.build(p, game.runtime(g, fs.join(HERE, "java")), HERE, testing)
+end
+
+# The other mods a project runs with: those named in jar.cw, from Modrinth, and jars in mods/.
+function other_mods(project.Project p, game.Game g, bool refresh = false) returns string[]
+    string[] jars = [fs.join(g.home, "fabric-api-{g.api}.jar")]
+    var directory = p.path(".flint/mods-" + g.version)
+    for mod in p.list("Flint", "mods") do
+        var jar = fs.join(directory, mod + ".jar")
+        if refresh and fs.exists(jar) do
+            fs.remove(jar)
+        end
+        if not fs.exists(jar) do
+            game.fetch([game.modrinth(mod, g.version, directory)[0]], mod)
+        end
+        jars.push(jar)
+    end
+    if fs.is_dir(p.path("mods")) do
+        for name in fs.list(p.path("mods")) do
+            if name.ends_with(".jar") do
+                jars.push(p.path("mods/" + name))
+            end
+        end
+    end
+    return jars
+end
+
+# Minecraft's server runs only for those who accept its license, once on this computer.
+function need_eula(bool accepted)
+    var file = fs.join(game.cache(), "eula-accepted")
+    if fs.exists(file) do
+        return
+    end
+    if not accepted do
+        game.say("Running a Minecraft server means accepting Minecraft's EULA: https://aka.ms/MinecraftEULA")
+        if not ansi.confirm("Do you accept it?") do
+            throw game.Problem with "the server needs the EULA accepted (--accept-eula does it without asking)"
+        end
+    end
+    fs.mkdir(game.cache())
+    fs.write(file, "accepted at {time.timestamp()}\n")
+end
+
+# A server directory with its settings: good ones for development, then the Server section of
+# jar.cw, then what this run needs.
+function server_directory(project.Project p, string name, int port, bool lan) returns string
+    var directory = p.path(".flint/" + name)
+    fs.mkdir(directory)
+    fs.write(fs.join(directory, "eula.txt"), "eula=true\n")
+    map<string, string> options = {"gamemode": "creative", "level-type": "minecraft\\:flat", "spawn-protection": "0",
+        "enable-command-block": "true", "allow-flight": "true", "max-tick-time": "-1", "sync-chunk-writes": "false",
+        "view-distance": "8", "pause-when-empty-seconds": "-1", "motd": "{p.get("Jar", "name", p.id())} (development)"}
+    for s in settings.sections(p.path("jar.cw")) do
+        if s.name == "Server" do
+            for key, value in s.entries do
+                options[key] = value
+            end
+        end
+    end
+    options["server-port"] = string(port)
+    # Names are not checked, so any client can join as anyone: then only from this computer.
+    options["online-mode"] = string(lan)
+    options["server-ip"] = "" if lan else "127.0.0.1"
+    string text = ""
+    for key, value in options do
+        text += "{key}={value}\n"
+    end
+    fs.write(fs.join(directory, "server.properties"), text)
+    var name_ = p.username()
+    var ops = fs.join(directory, "ops.json")
+    if not lan and (not fs.exists(ops) or not fs.read(ops).contains(game.offline_id(name_))) do
+        fs.write(fs.join(directory, "ops.json"), "[{{\"uuid\": \"{game.offline_id(name_)}\", \"name\": {json.encode(name_)}, \"level\": 4, \"bypassesPlayerLimit\": true}}]")
+    end
+    var log = fs.join(directory, "logs/latest.log")
+    if fs.exists(log) do
+        fs.remove(log)
+    end
+    return directory
+end
+
+function server_process(project.Project p, game.Game g, string jar, string directory, string[] options) returns os.process
+    string[] mods = [jar]
+    mods.extend(other_mods(p, g))
+    var process = os.process(game.server_command(g, mods, p.memory(), options))
+    process.cwd = directory
+    process.capture = false
+    return process
+end
+
+function start_client(project.Project p, game.Game g, string jar, string[] options, string[] java_options = []) returns int
+    string[] mods = [jar]
+    mods.extend(other_mods(p, g))
+    var directory = p.path(".flint/client")
+    fs.mkdir(directory)
+    if not fs.exists(fs.join(directory, "options.txt")) do      # skip the questions of a first start
+        fs.write(fs.join(directory, "options.txt"),
+            "onboardAccessibility:false\nskipMultiplayerWarning:true\ntutorialStep:none\npauseOnLostFocus:false\njoinedFirstServer:true\n")
+    end
+    var process = os.process(game.client_command(g, mods, p.memory(), directory, p.username(), options, java_options))
+    process.cwd = directory
+    var log = p.path(".flint/client.log")
+    if fs.exists(log) do
+        fs.remove(log)
+    end
+    game.say("starting the client as {p.username()} (its log: .flint/client.log)")
+    return os.start(process, log)
+end
+
+function stop(int pid)
+    if os.alive(pid) do
+        os.kill(pid)
+        os.wait(pid)
+    end
+end
+
+# The server, and with `with_client` the client, joined to it. Ends when the client does.
+function play(project.Project p, cli.result args) returns int
+    need_eula(args.flag("accept-eula"))
+    var g = prepare(p, true, not args.flag("no-sounds"))
+    var jar = build(p, g)
+    var directory = server_directory(p, "server", p.port(), false)
+    var server = os.start(server_process(p, g, jar, directory, []))
+    defer stop(server)
+    if not game.wait_ready(server, fs.join(directory, "logs/latest.log")) do
+        throw game.Problem with "the server did not start; its output is above"
+    end
+    var client = start_client(p, g, jar, ["--quickPlayMultiplayer", "127.0.0.1:{p.port()}"])
+    defer stop(client)
+    while os.alive(client) and os.alive(server) do
+        time.sleep(0.2)
+    end
+    return 0
+end
+
+# Runs the server, and starts it again with a new build whenever a file of the mod changes.
+function dev(project.Project p, cli.result args) returns int
+    need_eula(args.flag("accept-eula"))
+    var with_client = args.flag("client")
+    var g = prepare(p, with_client, not args.flag("no-sounds"))
+    var directory = p.path(".flint/server")
+    int server = 0
+    int client = 0
+    while true do
+        var state = project.fingerprint(p)
+        try
+            var jar = build(p, g)
+            if server != 0 do
+                game.say(ansi.cyan("restarting with the new build"))
+                stop(server)
+            end
+            server_directory(p, "server", p.port(), false)
+            server = os.start(server_process(p, g, jar, directory, []))
+            if with_client and (client == 0 or not os.alive(client)) do
+                if game.wait_ready(server, fs.join(directory, "logs/latest.log")) do
+                    client = start_client(p, g, jar, ["--quickPlayMultiplayer", "127.0.0.1:{p.port()}"])
+                end
+            end
+        catch game.Problem e          # keep the old one running until the mistake is fixed
+            io.write_error(ansi.red("✗ ") + e.message + "\n")
+        end
+        game.say(ansi.dim("watching for changes; Ctrl-C ends"))
+        while project.fingerprint(p) == state do
+            time.sleep(0.5)
+        end
+        time.sleep(0.2)               # until the editor has written everything
+    end
+    return 0
+end
+
+function server(project.Project p, cli.result args) returns int
+    need_eula(args.flag("accept-eula"))
+    var g = prepare(p)
+    var jar = build(p, g)
+    var lan = args.flag("lan")
+    var port = p.port()
+    if args.get("port") != "" do
+        port = args.integer("port")
+    end
+    var directory = server_directory(p, "server", port, lan)
+    if args.flag("fresh") and fs.exists(fs.join(directory, "world")) do
+        fs.remove_all(fs.join(directory, "world"))
+    end
+    game.say("starting the server on port {port}" + (", for everyone who can reach this computer" if lan else ", for this computer only"))
+    return server_process(p, g, jar, directory, []).run().status
+end
+
+# The game client with the mod, in a world of its own for development.
+function client(project.Project p, cli.result args) returns int
+    var g = prepare(p, true, not args.flag("no-sounds"))
+    var jar = build(p, g)
+    var world = p.path(".flint/client/saves/Development")
+    if args.flag("fresh") and fs.exists(world) do
+        fs.remove_all(world)
+    end
+    return os.wait(start_client(p, g, jar, [], [] if args.flag("menu") else ["-Dflint.world=Development"]))
+end
+
+# The log of a server, or of a client with its own server, that ran the tests.
+function test_log(project.Project p, cli.result args) returns string
+    var main = "-Dflint.test=" + p.get("Jar", "class", p.id() + ".Main")
+    if args.flag("client") do
+        var g = prepare(p, true, false)
+        var jar = build(p, g, true)
+        var world = p.path(".flint/client/saves/Tests")
+        if fs.exists(world) do
+            fs.remove_all(world)
+        end
+        var pid = start_client(p, g, jar, [], [main, "-Dflint.world=Tests"])
+        var start = time.monotonic()
+        var log = p.path(".flint/client.log")
+        while os.alive(pid) and time.elapsed(start) < 300 and not fs.read(log).contains("can't proceed with server load") do
+            time.sleep(0.5)
+        end
+        stop(pid)
+        return fs.read(log)
+    end
+    need_eula(args.flag("accept-eula"))
+    var g = prepare(p)
+    var jar = build(p, g, true)
+    var directory = server_directory(p, "test", 0, false)
+    if fs.exists(fs.join(directory, "world")) do
+        fs.remove_all(fs.join(directory, "world"))
+    end
+    var process = server_process(p, g, jar, directory, [main])
+    process.capture = true
+    process.timeout = 300.0
+    game.say("starting a test server")
+    var output = process.run()
+    return output.stdout + output.stderr
+end
+
+function test(project.Project p, cli.result args) returns int
+    var log = test_log(p, args)
+    int passed = 0
+    int failed = 0
+    bool done = false
+    for line in log.lines() do
+        var found = regex.groups("\\[flint test\\] (?:[\\w$]+\\$)?(test_\\w+): (.*)$", line)
+        if found != null do
+            if found[1] == "ok" do
+                passed += 1
+                good(found[0])
+            else do
+                failed += 1
+                game.say(ansi.red("✗ ") + found[0] + " " + found[1])
+            end
+        else if line.contains("[flint test] done") do
+            done = true
+        else if args.flag("verbose") do
+            game.say(line)
+        end
+    end
+    if not done do
+        throw game.Problem with "{log}\nthe game ended before the tests did; its log is above"
+    end
+    if passed + failed == 0 do
+        throw game.Problem with "there are no tests; write functions named test_... in tests.fw"
+    end
+    game.say("{passed} passed, {failed} failed")
+    return 1 if failed > 0 else 0
+end
+
+function new(string name) returns int
+    var directory = name
+    var id = regex.replace("[^a-z0-9_]+", fs.basename(name).lower(), "_")
+    if not regex.matches("[a-z][a-z0-9_]{{1,63}}", id) or id == "flint" or id == "minecraft" or id == "tests" do
+        throw game.Problem with "'{id}' cannot be a mod's id: use 2 to 64 of a-z, 0-9, and _, starting with a letter"
+    end
+    if fs.exists(directory) and (not fs.is_dir(directory) or fs.list(directory).length > 0) do
+        throw game.Problem with "{directory} exists already"
+    end
+    var template = fs.join(HERE, "template")
+    for file in fs.walk(template) do
+        if fs.is_dir(fs.join(template, file)) do
+            continue
+        end
+        var target = fs.join(directory, "{id}.fw" if file == "mod.fw" else ".gitignore" if file == "gitignore" else file)
+        fs.mkdir(fs.dirname(target))
+        var text = fs.read(fs.join(template, file))
+        if not file.ends_with(".png") do
+            text = text.replace("MODID", id).replace("MODNAME", project.pretty(id))
+        end
+        fs.write(target, text)
+    end
+    good("made {directory}: edit {id}.fw, then")
+    print "\n    cd {directory}\n    flint dev --client    # the game with your mod, restarted when you save\n"
+    return 0
+end
+
+function add(project.Project p, string[] wanted) returns int
+    var g = p.minecraft()
+    var mods = p.list("Flint", "mods")
+    var queue = wanted
+    while queue.length > 0 do
+        var mod = queue[0]
+        queue = queue.slice(1)
+        if mod in mods or mod == "fabric-api" do
+            continue
+        end
+        if not regex.matches("[\\w.-]+", mod) do
+            throw game.Problem with "'{mod}' is not the name in a Modrinth address"
+        end
+        var found = game.modrinth(mod, g, p.path(".flint/mods-" + g))
+        game.fetch([found[0]], mod)
+        mods.push(mod)
+        good("added {mod}")
+        queue.extend(found[1])
+    end
+    p.set("Flint", "mods", mods.join(", "))
+    return 0
+end
+
+function remove(project.Project p, string[] unwanted) returns int
+    string[] kept = []
+    for mod in p.list("Flint", "mods") do
+        if mod in unwanted do
+            good("removed {mod}")
+        else do
+            kept.push(mod)
+        end
+    end
+    p.set("Flint", "mods", kept.join(", "))
+    return 0
+end
+
+# The functions and guides that mention a word.
+function docs(string word) returns int
+    var page = fs.join(HERE, "docs", word + ".md")
+    if word == "" do
+        print "Guides (flint docs NAME):"
+        for name in fs.list(fs.join(HERE, "docs")) do
+            print "  " + fs.stem(name)
+        end
+        print "Any other word finds functions: flint docs teleport"
+        return 0
+    end
+    if regex.matches("\\w+", word) and fs.exists(page) do
+        print fs.read(page)
+        return 0
+    end
+    int found = 0
+    for part in fs.read(fs.join(HERE, "docs/api.md")).split("\n### ").slice(1) do
+        var entry = part.split("\n## ")[0]
+        if entry.lower().contains(word.lower()) do
+            var pieces = entry.split("```")
+            print ansi.bold("flint." + pieces[1].slice(8).trim())
+            for line in pieces[2].trim().lines() do
+                print "    " + line
+            end
+            found += 1
+        end
+    end
+    if found == 0 do
+        print "nothing about '{word}'"
+    end
+    return 0 if found > 0 else 1
+end
+
+function doctor() returns int
+    bool well = true
+    report("curl", game.installed(["curl", "--version"]), "install curl")
+    var backend = project.has_jar_backend()
+    report("a Flywheel compiler with --jar ({project.compiler()})", backend,
+        "set FLYWHEEL_COMPILER to one, or put it first in PATH")
+    var java = game.find_java(25)
+    report("a JDK, version 25 or later", java != null, "https://adoptium.net, or your system's packages")
+    well = backend and java != null
+    print "downloads are kept in {game.cache()}"
+    return 0 if well else 1
+end
+
+function report(string what, bool fine, string advice)
+    if fine do
+        good(what)
+    else do
+        game.say(ansi.red("✗ ") + what + " is missing: " + advice)
+    end
+end
+
+function info(project.Project p) returns int
+    print "{p.get("Jar", "name", p.id())} ({p.id()}) {p.version()}, for Minecraft {p.minecraft()}"
+    print "main file   {p.main()}"
+    print "items       {project.declared(p, "item|food_item|tool").join(", ")}"
+    print "blocks      {project.declared(p, "block").join(", ")}"
+    print "commands    {project.declared(p, "command").join("; ")}"
+    print "other mods  {p.list("Flint", "mods").join(", ")}"
+    return 0
+end
+
+function clean(project.Project p) returns int
+    for name in ["build", ".flint"] do
+        if fs.exists(p.path(name)) do
+            fs.remove_all(p.path(name))
+            good("removed {name}")
+        end
+    end
+    return 0
+end
+
+function run() returns int
+    var app = cli.app("flint", "Makes Minecraft mods in Flywheel, and runs the game with them.", "alpha-1")
+    app.command("new", "start a mod in a new directory").positional("name", "the mod's name, such as ruby_tools")
+    app.command("build", "write build/ID-VERSION.jar, to use or publish")
+    app.command("check", "look for mistakes in the mod, without starting the game")
+    var s = app.command("server", "start a local server with the mod")
+    s.flag("lan", "", "let others join, who must be signed in to Minecraft").flag("fresh", "", "with a new world")
+    s.option("port", "", "instead of 25565")
+    var eula = "accept Minecraft's EULA without being asked"
+    s.flag("accept-eula", "", eula)
+    var c = app.command("client", "start the game with the mod, in a flat world for trying it")
+    c.flag("menu", "", "open the main menu instead of that world").flag("fresh", "", "with a new world")
+    c.flag("no-sounds", "", "do not download sounds (400 MB)")
+    app.command("play", "start a server and a client that joins it").flag("accept-eula", "", eula).flag("no-sounds", "", "do not download sounds (400 MB)")
+    var d = app.command("dev", "start a server, and again whenever a file changes")
+    d.flag("client", "c", "also start a client that joins it").flag("accept-eula", "", eula).flag("no-sounds", "", "do not download sounds (400 MB)")
+    app.command("test", "run the test_ functions of tests.fw in a server").flag("verbose", "v", "show the game's log").flag("client", "c", "run them in the game client instead").flag("accept-eula", "", eula)
+    app.command("add", "run with other mods, from modrinth.com").positional("mods", "names as in the mod's address", true)
+    app.command("remove", "stop running with other mods").positional("mods", "their names", true)
+    app.command("update", "get the newest Fabric, and the newest of the other mods")
+    app.command("docs", "read a guide, or find functions by a word").positional("word", "what to look for", false, false)
+    app.command("info", "what the mod is and has")
+    app.command("doctor", "check that this computer has what Flint needs")
+    app.command("clean", "remove what was built, and the development worlds")
+    var args = app.parse()
+    var command = args.command
+    if command == "new" do
+        return new(args.get("name"))
+    else if command == "docs" do
+        return docs(args.get("word"))
+    else if command == "doctor" do
+        return doctor()
+    end
+    if command == "" do
+        print app.help()
+        return 0
+    end
+    var p = project.open()
+    if command == "build" do
+        var jar = build(p, prepare(p))
+        good("{jar} ({fs.size(jar) // 1024} KB; players need it and Fabric API)")
+    else if command == "check" do
+        var g = prepare(p)
+        build(p, g)
+        if fs.exists(p.path("tests.fw")) do
+            build(p, g, true)
+        end
+        good("no mistakes found")
+    else if command == "server" do
+        return server(p, args)
+    else if command == "client" do
+        return client(p, args)
+    else if command == "play" do
+        return play(p, args)
+    else if command == "dev" do
+        return dev(p, args)
+    else if command == "test" do
+        return test(p, args)
+    else if command == "add" do
+        return add(p, args.list("mods"))
+    else if command == "remove" do
+        return remove(p, args.list("mods"))
+    else if command == "update" do
+        var g = prepare(p, false, true, true)
+        other_mods(p, g, true)
+        good("Minecraft {g.version}, Fabric Loader {g.loader}, Fabric API {g.api}")
+    else if command == "info" do
+        return info(p)
+    else if command == "clean" do
+        return clean(p)
+    end
+    return 0
+end
+
+try
+    return run()
+catch game.Problem e
+    io.write_error(ansi.red("flint: ") + e.message + "\n")
+    return 1
+end

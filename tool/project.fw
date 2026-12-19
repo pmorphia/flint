@@ -1,0 +1,439 @@
+# A mod's directory: its settings (jar.cw), and turning it into a jar.
+import compress
+import crypto
+import fs
+import io
+import json
+import os
+import regex
+import .game
+import .settings
+
+class Project
+    string root
+
+    # An entry of a section of jar.cw.
+    function get(string section, string key, string fallback = "") returns string
+        for s in settings.sections(this.path("jar.cw")) do
+            if s.name == section do
+                return s.get_or(key, fallback)
+            end
+        end
+        return fallback
+    end
+
+    function list(string section, string key) returns string[]
+        string[] items = []
+        for item in this.get(section, key).split(",") do
+            if item.trim() != "" do
+                items.push(item.trim())
+            end
+        end
+        return items
+    end
+
+    function set(string section, string key, string value)
+        settings.change(this.path("jar.cw"), section, key, value)
+    end
+
+    function path(string name) returns string
+        return fs.join(this.root, name)
+    end
+
+    function main() returns string
+        var named = this.get("Flint", "main")
+        if named != "" do
+            return named
+        end
+        var same = this.id() + ".fw"
+        if fs.exists(this.path(same)) do
+            return same
+        end
+        string[] found = []
+        for name in fs.list(this.root) do
+            if name.ends_with(".fw") and name != "tests.fw" do
+                found.push(name)
+            end
+        end
+        if found.length != 1 do
+            throw game.Problem with "which file is the mod? Say so in the Flint section of jar.cw: > main = mymod.fw"
+        end
+        return found[0]
+    end
+
+    function id() returns string
+        var id = this.get("Jar", "id")
+        if id == "" do
+            throw game.Problem with "jar.cw has no id; add `> id = mymod` to its Jar section"
+        end
+        return id
+    end
+
+    function version() returns string
+        return this.get("Jar", "version", "0.1.0")
+    end
+
+    function minecraft() returns string
+        return this.get("Flint", "minecraft", game.LATEST)
+    end
+
+    function memory() returns string
+        return this.get("Flint", "memory", "2G")
+    end
+
+    function username() returns string
+        return this.get("Flint", "username", "Dev")
+    end
+
+    function port() returns int
+        var text = this.get("Server", "server-port", "25565")
+        return int(text)
+    end
+end
+
+# The project at or above a directory.
+function open(string from = ".") returns Project
+    var directory = fs.absolute(from)
+    while true do
+        if fs.exists(fs.join(directory, "jar.cw")) do
+            return Project(directory)
+        end
+        var parent = fs.dirname(directory)
+        if parent == directory or parent == "" do
+            break
+        end
+        directory = parent
+    end
+    throw game.Problem with "there is no jar.cw here or above; `flint new mymod` starts a mod"
+end
+
+function warn(string text)
+    io.write_error("warning: {text}\n")
+end
+
+# The compiler: FLYWHEEL_COMPILER, or flywheel in PATH.
+function compiler() returns string
+    var own = os.env("FLYWHEEL_COMPILER")
+    return own if own != "" else "flywheel"
+end
+
+function has_jar_backend() returns bool
+    try
+        return os.run([compiler(), "--help"]).stdout.contains("--jar")
+    catch ProcessError e
+        return false
+    end
+end
+
+# "ruby_sword" as "Ruby Sword".
+function pretty(string id) returns string
+    string[] words = []
+    for word in id.split("_") do
+        if word != "" do
+            words.push(word[0..0].upper() + word.slice(1))
+        end
+    end
+    return words.join(" ")
+end
+
+# The names of the textures of a kind: "item" or "block".
+function textures(Project p, string kind) returns string[]
+    var directory = p.path("assets/textures/" + kind)
+    string[] names = []
+    if fs.is_dir(directory) do
+        for name in fs.list(directory) do
+            if name.ends_with(".png") do
+                names.push(fs.stem(name))
+            end
+        end
+    end
+    return names
+end
+
+# What the mod's files declare: names given to flint.item, flint.block, and so on.
+function declared(Project p, string calls) returns string[]
+    string[] names = []
+    for file in sources(p) do
+        for call in regex.find_all("\\bflint\\.({calls})\\(\\s*\"[^\"]+\"", fs.read(file)) do
+            names.push(call.split("\"")[1])
+        end
+    end
+    return names
+end
+
+# Every file of the mod, without hidden and built ones.
+function files_in(string directory) returns string[]
+    string[] files = []
+    for name in fs.list(directory) do
+        var path = fs.join(directory, name)
+        if name.starts_with(".") or name == "build" do
+            continue
+        end
+        if fs.is_dir(path) do
+            files.extend(files_in(path))
+        else do
+            files.push(path)
+        end
+    end
+    return files
+end
+
+function sources(Project p) returns string[]
+    return files_in(p.root).filter(function(string f) => f.ends_with(".fw") or f.ends_with(".fly"))
+end
+
+# A summary of every file that goes into the mod, to notice changes.
+function fingerprint(Project p) returns string
+    string all = ""
+    for path in files_in(p.root) do
+        try
+            all += path + crypto.sha1(fs.read(path))
+        catch FileError e
+            all += path          # removed, or being written
+        end
+    end
+    return crypto.sha1(all)
+end
+
+# An item id as the game writes it: the mod's own name, or one of Minecraft's.
+function item_id(Project p, string name, string[] own) returns string
+    var tag = "#" if name.starts_with("#") else ""
+    var plain = name.slice(tag.length)
+    if plain.contains(":") do
+        return name
+    end
+    return tag + (p.id() if plain in own else "minecraft") + ":" + plain
+end
+
+# recipes.cw: each section makes the item it is named after.
+function recipes(Project p, string[] own) returns map<string, string>
+    map<string, string> files = {}
+    if not fs.exists(p.path("recipes.cw")) do
+        return files
+    end
+    for s in settings.sections(p.path("recipes.cw")) do
+        var where = "recipes.cw, section {s.name}: "
+        var item = item_id(p, s.get_or("makes", s.name), own)
+        var result = "{{\"id\": {json.encode(item)}, \"count\": {int(s.get_or("count", "1"))}}}"
+        string recipe = ""
+        if "shape" in s.entries do
+            string[] rows = []
+            for row in s.entries["shape"].split("/") do
+                rows.push(row.trim().replace(".", " "))
+            end
+            map<string, string> key = {}
+            for row in rows do
+                if row.length != rows[0].length do
+                    throw game.Problem with where + "the rows of the shape differ in length (write . for an empty place)"
+                end
+                for c in row.chars() do
+                    var letter = string(c)
+                    if letter != " " do
+                        if not (letter in s.entries) do
+                            throw game.Problem with where + "what is {letter}? Add `> {letter} = some_item`"
+                        end
+                        key[letter] = item_id(p, s.entries[letter], own)
+                    end
+                end
+            end
+            recipe = "{{\"type\": \"minecraft:crafting_shaped\", \"pattern\": {json.encode(rows)}, \"key\": {json.encode(key)}, \"result\": {result}}}"
+        else if "from" in s.entries do
+            string[] from = []
+            for name in s.entries["from"].split(",") do
+                from.push(item_id(p, name.trim(), own))
+            end
+            recipe = "{{\"type\": \"minecraft:crafting_shapeless\", \"ingredients\": {json.encode(from)}, \"result\": {result}}}"
+        else do
+            for kind in ["smelt", "blast", "smoke", "campfire"] do
+                if kind in s.entries do
+                    var type = {"smelt": "smelting", "blast": "blasting", "smoke": "smoking", "campfire": "campfire_cooking"}[kind]
+                    var usual = {"smelt": "10", "blast": "5", "smoke": "5", "campfire": "30"}[kind]
+                    var ticks = int(double(s.get_or("seconds", usual)) * 20)
+                    recipe = "{{\"type\": \"minecraft:{type}\", \"ingredient\": {json.encode(item_id(p, s.entries[kind], own))}, " +
+                        "\"result\": {result}, \"experience\": {double(s.get_or("xp", "0.1"))}, \"cookingtime\": {ticks}}}"
+                end
+            end
+        end
+        if recipe == "" do
+            throw game.Problem with where + "needs `> shape`, `> from`, `> smelt`, `> blast`, `> smoke`, or `> campfire`"
+        end
+        files["data/{p.id()}/recipe/{s.name.lower().replace(" ", "_").replace(":", "_")}.json"] = recipe
+    end
+    return files
+end
+
+function model(string id, string kind, string parent, string layer, string name) returns string
+    return "{{\"parent\": \"minecraft:{kind}/{parent}\", \"textures\": {{\"{layer}\": \"{id}:{kind}/{name}\"}}}}"
+end
+
+# Adds the files of a directory, if it exists, under a path in the jar.
+function add(map<string, string> files, string directory, string prefix)
+    if fs.is_dir(directory) do
+        for name in fs.walk(directory) do
+            if fs.is_file(fs.join(directory, name)) do
+                files[prefix + name] = fs.read(fs.join(directory, name))
+            end
+        end
+    end
+end
+
+# Models, names, drops, and recipes: what the game needs for each texture and nobody likes writing.
+function resources(Project p) returns map<string, string>
+    map<string, string> files = {}
+    var id = p.id()
+    var items = textures(p, "item")
+    var blocks = textures(p, "block")
+    string[] own = declared(p, "item|food_item|tool|block")
+    own.extend(items)
+    own.extend(blocks)
+    map<string, string> names = {}
+    for name in own do
+        names["{"block" if name in blocks else "item"}.{id}.{name}"] = pretty(name)
+    end
+    for name in items do
+        var held = regex.contains("_(sword|pickaxe|axe|shovel|hoe)$", name)
+        files["assets/{id}/models/item/{name}.json"] = model(id, "item", "handheld" if held else "generated", "layer0", name)
+        files["assets/{id}/items/{name}.json"] = "{{\"model\": {{\"type\": \"minecraft:model\", \"model\": \"{id}:item/{name}\"}}}}"
+    end
+    string[] mineable = []
+    for name in declared(p, "block") do
+        if not (name in blocks) do
+            continue
+        end
+        mineable.push("{id}:{name}")
+        files["assets/{id}/blockstates/{name}.json"] = "{{\"variants\": {{\"\": {{\"model\": \"{id}:block/{name}\"}}}}}}"
+        files["assets/{id}/models/block/{name}.json"] = model(id, "block", "cube_all", "all", name)
+        files["data/{id}/loot_table/blocks/{name}.json"] = "{{\"type\": \"minecraft:block\", \"pools\": [{{\"rolls\": 1, " +
+            "\"entries\": [{{\"type\": \"minecraft:item\", \"name\": \"{id}:{name}\"}}], \"condition\": {{\"type\": \"minecraft:survives_explosion\"}}}}]}}"
+        if not (name in items) do
+            files["assets/{id}/items/{name}.json"] = "{{\"model\": {{\"type\": \"minecraft:model\", \"model\": \"{id}:block/{name}\"}}}}"
+        end
+    end
+    if mineable.length > 0 do
+        files["data/minecraft/tags/block/mineable/pickaxe.json"] = "{{\"values\": {json.encode(mineable)}}}"
+    end
+    for name in declared(p, "item|food_item|tool") do
+        if not (name in items) do
+            warn("{name} has no texture: add assets/textures/item/{name}.png")
+        end
+    end
+    for name in declared(p, "block") do
+        if not (name in blocks) do
+            warn("{name} has no texture: add assets/textures/block/{name}.png")
+        end
+    end
+    for name, recipe in recipes(p, own) do
+        files[name] = recipe
+    end
+    # The mod's own files replace the ones made here; its names are added to them.
+    add(files, p.path("assets"), "assets/{id}/")
+    add(files, p.path("data"), "data/{id}/")
+    add(files, p.path("resources"), "")
+    var language = "assets/{id}/lang/en_us.json"
+    if language in files do
+        var given = json.parse(files[language])
+        for key in json.keys(given) do
+            names[key] = json.as_string(json.get(given, key))
+        end
+    end
+    files[language] = json.encode(names, 2)
+    return files
+end
+
+# Puts Flint's runtime and library where the compiler finds them.
+function link(Project p, string runtime, string package)
+    fs.mkdir(p.path(".flint"))
+    var jar = p.path(".flint/flint.jar")
+    if not fs.exists(jar) or fs.size(jar) != fs.size(runtime) or fs.read(jar) != fs.read(runtime) do
+        fs.copy(runtime, jar)
+    end
+    if not (".flint/flint.jar" in p.list("Jar", "classpath")) do
+        var old = p.get("Jar", "classpath")
+        p.set("Jar", "classpath", ".flint/flint.jar" + (", " + old if old != "" else ""))
+    end
+    if not fs.exists(p.path(".flywheel-modules/flint")) do
+        var pointer = p.path(".flywheel-modules/flint.link")
+        if not fs.exists(pointer) or not fs.is_dir(fs.read(pointer).trim()) do
+            fs.mkdir(p.path(".flywheel-modules"))
+            fs.write(pointer, package + "\n")
+        end
+    end
+end
+
+# Handlers are given by name, which the compiler cannot check: names that no function has, as
+# "file:line: problem".
+function unknown_handlers(Project p) returns string[]
+    string all = ""
+    for file in sources(p) do
+        all += fs.read(file) + "\n"
+    end
+    string[] problems = []
+    for file in sources(p) do
+        int number = 0
+        for line in fs.read(file).lines() do
+            number += 1
+            var call = regex.groups("^[^#]*\\bflint\\.(?:(?:on|after|every|command|when_used)\\([^,]+,|key\\([^,]+,[^,]+,|each_player\\()\\s*\"(\\w+)\"", line)
+            if call != null and not regex.contains("\\bfunction\\s+{call[0]}\\b", all) do
+                problems.push("{file}:{number}: there is no function named '{call[0]}'")
+            end
+        end
+    end
+    return problems
+end
+
+# Compiles the mod, or tests.fw for `flint test`, and writes a jar Minecraft can load.
+function build(Project p, string runtime, string package, bool testing = false) returns string
+    link(p, runtime, package)
+    var problems = unknown_handlers(p)
+    if problems.length > 0 do
+        throw game.Problem with problems.join("\n")
+    end
+    var source = p.main()
+    if testing and fs.exists(p.path("tests.fw")) do
+        source = "tests.fw"
+    end
+    var compiled = p.path(".flint/compiled.jar")
+    int r = 127
+    try
+        r = os.command([compiler(), "--jar", p.path(source), "-o", compiled])
+    catch ProcessError e
+        throw game.Problem with "cannot start {compiler()}; put flywheel in PATH, or set FLYWHEEL_COMPILER to it"
+    end
+    if r != 0 do
+        if not has_jar_backend() do
+            throw game.Problem with "{compiler()} cannot make jars; set FLYWHEEL_COMPILER to a Flywheel compiler that has --jar"
+        end
+        throw game.Problem with "the mod does not compile"
+    end
+    var files = compress.unzip(fs.read(compiled))
+    for name, data in resources(p) do
+        files[name] = data
+    end
+    var made = json.parse(files["fabric.mod.json"])
+    map<string, json.value> about = {}
+    for key in json.keys(made) do
+        about[key] = json.get(made, key)
+    end
+    var java = game.text(json.get(made, "depends"), "java")
+    var depends = "{{\"java\": {json.encode(java)}, \"fabricloader\": \"*\", \"fabric-api\": \"*\", \"flint\": \"*\", \"minecraft\": {json.encode(p.minecraft())}"
+    for mod in p.list("Flint", "requires") do
+        depends += ", {json.encode(mod)}: \"*\""
+    end
+    about["depends"] = json.parse(depends + "}")
+    about["jars"] = json.parse("[{{\"file\": \"META-INF/jars/flint.jar\"}}]")
+    about["authors"] = json.parse(json.encode(p.list("Flint", "authors")))
+    about["license"] = json.parse(json.encode(p.get("Flint", "license", "All rights reserved")))
+    if p.get("Flint", "website") != "" do
+        about["contact"] = json.parse("{{\"homepage\": {json.encode(p.get("Flint", "website"))}}}")
+    end
+    if fs.exists(p.path("icon.png")) do
+        about["icon"] = json.parse("\"assets/{p.id()}/icon.png\"")
+        files["assets/{p.id()}/icon.png"] = fs.read(p.path("icon.png"))
+    end
+    files["fabric.mod.json"] = json.encode(about, 2)
+    files["META-INF/jars/flint.jar"] = fs.read(runtime)
+    var output = p.path(".flint/test.jar" if testing else "build/{p.id()}-{p.version()}.jar")
+    fs.mkdir(fs.dirname(output))
+    fs.write(output, compress.zip(files))
+    return output
+end

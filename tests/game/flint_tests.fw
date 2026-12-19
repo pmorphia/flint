@@ -1,0 +1,99 @@
+import flint
+import skills
+
+flint.item("ruby", 16)
+flint.food_item("ruby_pie", 6, always=true)
+flint.tool("ruby_sword", "sword", "diamond")
+flint.tool("ruby_pickaxe", "pickaxe", "netherite")
+flint.block("ruby_block", 2.0, light=7)
+
+int started = 0
+int ticks = 0
+string heard = ""
+int jobs = 0
+string last_job = ""
+int near = 0
+int used = 0
+string given = ""
+int repeating = 0
+
+flint.on("start", "start")
+flint.on("tick", "count_tick")
+flint.on("hurt", "hurt")
+flint.on("death", "died")
+flint.key("dash", "r", "dashed")
+flint.when_used("flint_tests:ruby", "use_ruby")
+flint.command("tell_me <what:text>", "tell_me", op=true)
+flint.command("bank give <who:player> <amount:int> [reason:text]", "bank_give")
+flint.command("sum <a:number> <b:number> [double:bool]", "sum")
+flint.command("look <at:place> <block:block> <item:item>", "look")
+
+flint.command("whom [who:player]", "whom")
+
+var greeting = flint.setting_text("greeting", "hello there", "What is said.")
+var limit = flint.setting_int("limit", 12)
+
+function start()
+    started += 1
+    flint.after(0.1, "job", "once")
+    repeating = flint.every(0.05, "repeat")
+end
+
+function count_tick()
+    ticks += 1
+end
+
+function job(string data)
+    jobs += 1
+    last_job = data
+end
+
+function repeat()
+    jobs += 100
+    if jobs > 300 do
+        flint.cancel(repeating)
+    end
+end
+
+function hurt(flint.Entity entity, double amount, string cause) returns bool
+    heard += "hurt {flint.kind(entity)} {amount} {cause};"
+    return amount < 50.0
+end
+
+function died(flint.Entity entity)
+    heard += "death {flint.kind(entity)};"
+end
+
+function dashed(flint.Player player)
+    flint.dash(player, 1.0)
+end
+
+function use_ruby(flint.Player player, flint.Stack stack)
+    used += 1
+end
+
+function found(flint.Entity entity, string data)
+    near += 1
+end
+
+function tell_me(string what) returns string
+    given = what
+    return "&aheard " + what
+end
+
+function bank_give(flint.Player sender, flint.Player who, int amount, string reason) returns string
+    given = "{flint.name(sender)} {flint.name(who)} {amount} '{reason}'"
+    return given
+end
+
+function sum(double a, double b, bool twice)
+    given = string((a + b) * 2.0 if twice else a + b)
+end
+
+function look(flint.Place place, string block, flint.Stack item)
+    given = "{flint.place_x(place)} {block} {flint.item_id(item)}"
+end
+
+function whom(flint.Player who)
+    given = flint.name(who)
+end

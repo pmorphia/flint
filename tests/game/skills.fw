@@ -1,0 +1,9 @@
+# Handlers can live in other modules.
+import flint
+
+int healed = 0
+
+function heal_up(flint.Player player, string data)
+    healed += 1
+    flint.set_health(player, flint.to_number(data))
+end

@@ -1,0 +1,8 @@
+# `flint test` calls each function named test_... in a real server.
+import flint
+import MODID
+
+function test_counting(flint.Player player)
+    flint.give(player, "MODID:ruby", 3)
+    flint.expect_equal(MODID.count_rubies(player), "You have &c3&r rubies")
+end
