@@ -151,7 +151,7 @@ final class Events {
             return allowed ? InteractionResult.PASS : InteractionResult.FAIL;
         });
         UseEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
-                !(player instanceof ServerPlayer p) || hand != InteractionHand.MAIN_HAND || hit != null
+                !(player instanceof ServerPlayer p) || hand != InteractionHand.MAIN_HAND
                         || fire("use_entity", Player.of(p), Entity.of(entity))
                         ? InteractionResult.PASS : InteractionResult.FAIL);
         AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
