@@ -66,6 +66,9 @@ class Project
         if id == "" do
             throw game.Problem with "jar.cw has no id; add `> id = mymod` to its Jar section"
         end
+        if id.length < 2 do
+            throw game.Problem with "the id in jar.cw is too short; Minecraft needs 2 letters or more"
+        end
         return id
     end
 
@@ -119,7 +122,7 @@ end
 
 function has_jar_backend() returns bool
     try
-        return os.run([compiler(), "--help"]).stdout.contains("--jar")
+        return os.run([compiler(), "--help"]).stdout.contains("--native")
     catch ProcessError e
         return false
     end
@@ -381,6 +384,10 @@ function unknown_handlers(Project p) returns string[]
     return problems
 end
 
+function text_value(string text) returns json.value
+    return json.parse(json.encode(text))
+end
+
 # Compiles the mod, or tests.fw for `flint test`, and writes a jar Minecraft can load.
 function build(Project p, string runtime, string package, bool testing = false) returns string
     link(p, runtime, package)
@@ -401,7 +408,7 @@ function build(Project p, string runtime, string package, bool testing = false) 
     end
     if r != 0 do
         if not has_jar_backend() do
-            throw game.Problem with "{compiler()} cannot make jars; set FLYWHEEL_COMPILER to a Flywheel compiler that has --jar"
+            throw game.Problem with "{compiler()} cannot make jars; install Flywheel 2.37 or later, or set FLYWHEEL_COMPILER to its compiler"
         end
         throw game.Problem with "the mod does not compile"
     end
@@ -409,13 +416,16 @@ function build(Project p, string runtime, string package, bool testing = false) 
     for name, data in resources(p) do
         files[name] = data
     end
-    var made = json.parse(files["fabric.mod.json"])
-    map<string, json.value> about = {}
-    for key in json.keys(made) do
-        about[key] = json.get(made, key)
+    files["META-INF/MANIFEST.MF"] = "Manifest-Version: 1.0\r\nCreated-By: Flint\r\n\r\n"
+    # Flint starts the mods that name their class here (java/polymorphia/flint/Main.java).
+    var type = p.get("Jar", "class", p.id().replace("-", "_") + ".Main")
+    var about = {"schemaVersion": json.parse("1"), "id": text_value(p.id()), "version": text_value(p.version()),
+        "name": text_value(p.get("Jar", "name", p.id())), "environment": text_value("*"),
+        "custom": json.parse("{{\"flint\": {json.encode(type)}}}")}
+    if p.get("Jar", "description") != "" do
+        about["description"] = text_value(p.get("Jar", "description"))
     end
-    var java = game.text(json.get(made, "depends"), "java")
-    var depends = "{{\"java\": {json.encode(java)}, \"fabricloader\": \"*\", \"fabric-api\": \"*\", \"flint\": \"*\", \"minecraft\": {json.encode(p.minecraft())}"
+    var depends = "{{\"java\": \">=25\", \"fabricloader\": \"*\", \"fabric-api\": \"*\", \"flint\": \"*\", \"minecraft\": {json.encode(p.minecraft())}"
     for mod in p.list("Flint", "requires") do
         depends += ", {json.encode(mod)}: \"*\""
     end

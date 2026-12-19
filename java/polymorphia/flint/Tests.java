@@ -3,6 +3,7 @@ package polymorphia.flint;
 import com.mojang.authlib.GameProfile;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.UUID;
@@ -25,6 +26,7 @@ final class Tests {
     static void run(MinecraftServer server, String className) {
         try {
             var tests = Arrays.stream(Class.forName(className).getDeclaredMethods())
+                    .filter(m -> Modifier.isPublic(m.getModifiers()))
                     .filter(m -> !m.getName().startsWith("flint$")) // the library's own functions
                     .filter(m -> m.getName().substring(m.getName().lastIndexOf('$') + 1).startsWith("test_"))
                     .sorted(Comparator.comparing(Method::getName))

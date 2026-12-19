@@ -4,6 +4,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,6 +53,7 @@ final class Handler {
         List<Method> found = new ArrayList<>();
         for (var m : type.getDeclaredMethods())
             if (Modifier.isPublic(m.getModifiers()) && Modifier.isStatic(m.getModifiers())
+                    && !Arrays.equals(m.getParameterTypes(), new Class<?>[] {String[].class}) // the class's own main and start
                     && (m.getName().equals(name) || m.getName().endsWith("$" + name) && !m.getName().startsWith("flint$")))
                 found.add(m);
         // The main file's function wins over ones of the same name in other modules.
@@ -95,7 +97,7 @@ final class Handler {
             var cause = e.getCause();
             var where = "";
             for (var frame : cause.getStackTrace())
-                if (frame.getClassName().equals(method.getDeclaringClass().getName()) && frame.getLineNumber() > 0) {
+                if (frame.getClassName().equals("flywheel") && frame.getLineNumber() > 0) {
                     where = " at " + frame.getFileName() + ":" + frame.getLineNumber();
                     break;
                 }

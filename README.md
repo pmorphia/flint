@@ -28,13 +28,13 @@ function dash(flint.Player player)
 end
 ```
 
-**Flint is experimental.** It is built on `flywheel --jar`, which supports a part of Flywheel so
-far ([what that means](docs/limits.md)), and makes mods for Minecraft 26.4.1 with
-[Fabric](https://fabricmc.net).
+**Flint is experimental.** It makes mods for Minecraft 26.4.1 with [Fabric](https://fabricmc.net),
+compiled to Java bytecode by `flywheel --jar`. A mod can use
+[all of Flywheel but a few modules](docs/limits.md).
 
 ## Start
 
-You need Flywheel 2.36 or later, a JDK (version 25 or later), and `curl`.
+You need Flywheel 2.37 or later, a JDK (version 25 or later), and `curl`.
 
 ```sh
 pulley pull polymorphia.flint     # answer yes to installing the flint command

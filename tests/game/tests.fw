@@ -186,3 +186,32 @@ end
 function test_handlers_in_other_modules(flint.Player player)
     flint.each_player("heal_up", "10")                  # skills.fw has it, and flint.heal is not it
     end
+
+function product(int a, int b) returns int
+    return a * b
+end
+
+class Score
+    string who
+    int points = 0
+end
+
+function test_the_whole_language()
+    Score[] scores = [Score("ada", 3), Score("bob", 5)]
+    scores.push(Score("cy", 4))
+    scores.sort(function(Score a, Score b) returns bool => a.points > b.points)
+    map<string, int> best = {}
+    for s in scores do
+        best[s.who] = s.points
+    end
+    flint.expect_equal("{scores[0].who} {best["cy"]} {best.keys().join("+")}", "bob 4 bob+cy+ada")
+    string caught = ""
+    try
+        print scores[9]
+    catch IndexError e
+        caught = e.name
+    end
+    flint.expect_equal(caught, "IndexError")
+    var work = spawn product(6, 7)
+    flint.expect_equal("{work.join()}", "42")
+end
