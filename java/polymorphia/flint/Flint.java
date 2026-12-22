@@ -13,6 +13,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import net.fabricmc.api.EnvType;
+import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
+import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
+import net.fabricmc.fabric.api.biome.v1.ModificationPhase;
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -1174,6 +1177,19 @@ public final class Flint {
     public static boolean is_development() {
         return Boolean.getBoolean("flint.development");
     }
+
+    /** Keeps an entity from appearing in the world by itself, in every biome. Commands, spawn eggs,
+     * spawners, and mods still make it. Call it while the mod loads, not in a handler. */
+    public static void stop_spawns(String entity) {
+        if (server != null)
+            throw new IllegalStateException("stop_spawns works while the mod loads: call it outside of functions");
+        var type = known(BuiltInRegistries.ENTITY_TYPE, entity, "entity");
+        BiomeModifications.create(Identifier.fromNamespaceAndPath("flint", "stop_spawns/" + stopped++))
+                .add(ModificationPhase.REMOVALS, BiomeSelectors.all(),
+                        context -> context.getMobSpawnSettings().removeSpawnsOfEntityType(type));
+    }
+
+    private static int stopped;
 
     /** Whether another mod is installed, by its id. */
     public static boolean has_mod(String mod) {

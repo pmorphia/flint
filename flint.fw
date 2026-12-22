@@ -814,6 +814,12 @@ function is_development() returns bool
     return Flint.is_development()
 end
 
+# Keeps an entity from appearing in the world by itself, in every biome. Commands, spawn eggs,
+# spawners, and mods still make it. Call it while the mod loads, not in a handler.
+function stop_spawns(string entity) returns void
+    Flint.stop_spawns(entity)
+end
+
 # Whether another mod is installed, by its id.
 function has_mod(string mod) returns bool
     return Flint.has_mod(mod)
