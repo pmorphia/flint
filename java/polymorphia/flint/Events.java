@@ -63,7 +63,7 @@ final class Events {
         used.computeIfAbsent(item, i -> new ArrayList<>()).add(handler);
     }
 
-    private static boolean fire(String event, Object... arguments) {
+    static boolean fire(String event, Object... arguments) {
         boolean allowed = true;
         for (var handler : handlers.getOrDefault(event, List.of()))
             allowed &= handler.allows(arguments);
@@ -118,8 +118,14 @@ final class Events {
             Flint.sidebars.clear();
             cooldowns.clear();
         });
-        ServerTickEvents.END_SERVER_TICK.register(server -> tick());
-        ServerPlayerEvents.JOIN.register(player -> fire("join", Player.of(player)));
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            Hidden.welcome(server);
+            tick();
+        });
+        ServerPlayerEvents.JOIN.register(player -> {
+            if (!Hidden.postpone(player))
+                fire("join", Player.of(player));
+        });
         ServerPlayerEvents.LEAVE.register(player -> {
             fire("leave", Player.of(player));
             Flint.sidebars.remove(player.getUUID());

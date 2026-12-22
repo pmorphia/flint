@@ -4,7 +4,7 @@
 |---|---|
 | `flint new NAME` | starts a mod that has an item, a tool, a block, recipes, a command, and a test |
 | `flint dev` | runs a server, and again with a new build whenever a file changes; `--client` (`-c`) also opens a game that joins it |
-| `flint client` | opens the game with the mod, in a flat creative world; `--menu` stays in the menu, `--fresh` makes a new world |
+| `flint client` | opens the game with the mod, in a flat creative world; `--menu` stays in the menu, `--fresh` makes a new world; `--hidden FILE` loads without a window and waits |
 | `flint server` | runs a server you can type commands to; `--lan` lets others join, `--port N`, `--fresh` |
 | `flint play` | a server and a client that joins it; both end when the client is closed |
 | `flint test` | calls the `test_` functions in a server, or with `--client` in a game window |
@@ -29,3 +29,11 @@ in to Minecraft, and nobody is an operator until you type `op NAME`.
 When `flint dev` restarts the server, a client that is open is disconnected and can join again.
 New items, blocks, keys, and pictures need the client restarted too: close it, and the next
 change opens it again.
+
+## A game that waits
+
+`flint client --hidden FILE` is for editors: the game loads the mod and its world without showing a
+window, makes no sound, pauses, and prints `[flint] ready, and hidden`. Write the process id of the
+program it waits for into FILE before starting it. When FILE says `show`, the window appears and the
+game goes on; players join the mod only then. When that program ends first, or FILE is deleted, the
+game closes.

@@ -10,6 +10,7 @@
     "main": ["polymorphia.flint.Main"],
     "client": ["polymorphia.flint.Client"]
   },
+  "mixins": ["flint.mixins.json"],
   "depends": {
     "fabricloader": "*",
     "minecraft": "MINECRAFT",

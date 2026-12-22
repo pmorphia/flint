@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -19,6 +20,7 @@ import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import org.lwjgl.sdl.SDLVideo;
 
 /** The part that runs in the game client: keys and text on the screen. */
 public final class Client implements ClientModInitializer {
@@ -27,6 +29,7 @@ public final class Client implements ClientModInitializer {
     private static final Map<String, Net.Hud> hud = new LinkedHashMap<>();
 
     private static boolean opened;
+    private static int hiddenTicks, focusTicks = -1;
 
     static void key(String mod, String id, String key) {
         var code = InputConstants.getKey(key.contains(".") ? key : "key.keyboard." + key.toLowerCase().replace('_', '.'));
@@ -50,6 +53,38 @@ public final class Client implements ClientModInitializer {
                 client.gui.screen());
     }
 
+    /** `flint client --hidden`: goes silent and pauses in the world, until the window is asked for. */
+    private static void hide(Minecraft client) {
+        if (focusTicks >= 0) {                   // shown: go on once the player is there
+            if (client.isWindowActive() || focusTicks++ > 40) {
+                focusTicks = -1;
+                if (client.gui.screen() instanceof PauseScreen)
+                    client.gui.setScreen(null);
+            }
+            return;
+        }
+        if (!Hidden.waiting())
+            return;
+        if (Hidden.asked()) {
+            client.getWindow().show();
+            SDLVideo.SDL_RaiseWindow(client.getWindow().handle());
+            focusTicks = 0;
+            return;
+        }
+        if (Hidden.abandoned()) {
+            client.stop();
+            return;
+        }
+        client.getSoundManager().stop();
+        // Three seconds for the mod to set itself up.
+        if (client.player != null && client.gui.screen() == null && ++hiddenTicks == 60) {
+            Hidden.ready = true;
+            System.out.println("[flint] ready, and hidden");
+        }
+        if (hiddenTicks >= 60 && client.gui.screen() == null)
+            client.gui.setScreen(new PauseScreen(false));
+    }
+
     static void stop() {
         var client = Minecraft.getInstance();
         client.execute(client::stop);
@@ -64,6 +99,7 @@ public final class Client implements ClientModInitializer {
                 openWorld(client, world);
             }
         });
+        ClientTickEvents.END_CLIENT_TICK.register(Client::hide);
         ClientTickEvents.END_CLIENT_TICK.register(client -> keys.forEach((id, key) -> {
             while (key.consumeClick())
                 if (ClientPlayNetworking.canSend(Net.Key.TYPE))

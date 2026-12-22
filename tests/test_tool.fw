@@ -97,6 +97,18 @@ function test_release()
     testing.assert(fs.read(fs.join(root_, "pulley.toml")).contains("-" + version.split(".")[1]), version)
 end
 
+function test_mixins_are_listed()
+    var java = fs.join(fs.dirname(__dir__), "java")
+    testing.assert(fs.read(fs.join(java, "fabric.mod.json")).contains("flint.mixins.json"))
+    var listed = json.parse(fs.read(fs.join(java, "flint.mixins.json")))
+    int n = 0
+    for name in json.items(listed["client"]) do
+        testing.assert(fs.exists(fs.join(java, "polymorphia/flint/mixin", json.as_string(name) + ".java")), json.as_string(name))
+        n += 1
+    end
+    testing.assert_equal(n, fs.list(fs.join(java, "polymorphia/flint/mixin")).length)
+end
+
 function test_maven_path()
     testing.assert_equal(game.maven_path("org.ow2.asm:asm:9.10.1"), "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar")
 end

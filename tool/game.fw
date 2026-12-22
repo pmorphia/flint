@@ -347,9 +347,12 @@ end
 # Flint's runtime, compiled for this game: built once for each state of its source.
 function runtime(Game game, string source) returns string
     var directory = fs.join(source, "polymorphia/flint")
-    string everything = game.api + release(source) + fs.read(fs.join(source, "fabric.mod.json"))
+    string everything = game.api + release(source) + fs.read(fs.join(source, "fabric.mod.json")) + fs.read(fs.join(source, "flint.mixins.json"))
     string[] files = []
-    for name in fs.list(directory) do
+    for name in fs.walk(directory) do
+        if not name.ends_with(".java") do
+            continue
+        end
         files.push(fs.join(directory, name))
         everything += fs.read(fs.join(directory, name))
     end
@@ -361,6 +364,11 @@ function runtime(Game game, string source) returns string
     say("building Flint's runtime for Minecraft {game.version}")
     string[] classpath = [fs.join(game.home, "client.jar")]
     classpath.extend(game.server)
+    for path in game.client do                   # LWJGL, for the window
+        if path.contains("lwjgl") and fs.exists(path) do
+            classpath.push(path)
+        end
+    end
     var modules = fs.join(game.home, "fabric-api-" + game.api, "META-INF/jars")
     for name in fs.list(modules) do
         classpath.push(fs.join(modules, name))
@@ -378,6 +386,7 @@ function runtime(Game game, string source) returns string
     map<string, string> content = {}
     var about = fs.read(fs.join(source, "fabric.mod.json"))
     content["fabric.mod.json"] = about.replace("MINECRAFT", game.version).replace("VERSION", "{release(source)}+{key}")
+    content["flint.mixins.json"] = fs.read(fs.join(source, "flint.mixins.json"))
     for name in fs.walk(out) do
         if name.ends_with(".class") do
             content[name] = fs.read(fs.join(out, name))

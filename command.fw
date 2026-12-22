@@ -218,7 +218,11 @@ function client(project.Project p, cli.result args) returns int
     if args.flag("fresh") and fs.exists(world) do
         fs.remove_all(world)
     end
-    return os.wait(start_client(p, g, jar, [], [] if args.flag("menu") else ["-Dflint.world=Development"]))
+    string[] options = [] if args.flag("menu") else ["-Dflint.world=Development"]
+    if args.get("hidden") != "" do
+        options.push("-Dflint.hidden=" + fs.absolute(args.get("hidden")))
+    end
+    return os.wait(start_client(p, g, jar, [], options))
 end
 
 # The log of a server, or of a client with its own server, that ran the tests.
@@ -436,6 +440,7 @@ function run() returns int
     var c = app.command("client", "start the game with the mod, in a flat world for trying it")
     c.flag("menu", "", "open the main menu instead of that world").flag("fresh", "", "with a new world")
     c.flag("no-sounds", "", "do not download sounds (400 MB)")
+    c.option("hidden", "", "load without a window, until this file says \"show\"")
     app.command("play", "start a server and a client that joins it").flag("accept-eula", "", eula).flag("no-sounds", "", "do not download sounds (400 MB)")
     var d = app.command("dev", "start a server, and again whenever a file changes")
     d.flag("client", "c", "also start a client that joins it").flag("accept-eula", "", eula).flag("no-sounds", "", "do not download sounds (400 MB)")
