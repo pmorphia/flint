@@ -4,7 +4,7 @@
 |---|---|
 | `flint new NAME` | starts a mod that has an item, a tool, a block, recipes, a command, and a test |
 | `flint dev` | runs a server, and again with a new build whenever a file changes; `--client` (`-c`) also opens a game that joins it |
-| `flint client` | opens the game with the mod, in a flat creative world; `--menu` stays in the menu, `--fresh` makes a new world; `--hidden FILE` loads without a window and waits |
+| `flint client` | opens the game with the mod, in a creative world, flat unless [`jar.cw`](project.md) says otherwise; `--menu` stays in the menu, `--fresh` makes a new world; `--hidden FILE` loads without a window and waits |
 | `flint server` | runs a server you can type commands to; `--lan` lets others join, `--port N`, `--fresh` |
 | `flint play` | a server and a client that joins it; both end when the client is closed |
 | `flint test` | calls the `test_` functions in a server, or with `--client` in a game window |

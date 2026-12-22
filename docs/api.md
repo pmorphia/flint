@@ -955,6 +955,14 @@ seed(World world) returns int
 
 The world's seed.
 
+### world_spawn
+
+```flywheel
+world_spawn(World world) returns Place
+```
+
+Where new players start in the world.
+
 ## New items and blocks
 
 ### item

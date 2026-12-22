@@ -617,6 +617,11 @@ function seed(World world) returns int
     return Flint.seed(world)
 end
 
+# Where new players start in the world.
+function world_spawn(World world) returns Place
+    return Flint.world_spawn(world)
+end
+
 # == New items and blocks ==
 
 # Adds an item. `flint.item("ruby")` is "yourmod:ruby" in the game.

@@ -15,6 +15,7 @@ import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
@@ -40,7 +41,7 @@ public final class Client implements ClientModInitializer {
                 new KeyMapping(Text.title(id), code.getType(), code.getValue(), category)));
     }
 
-    /** `flint client`: opens the world named by the property, making a flat creative one first. */
+    /** `flint client`: opens the world named by the property, making a creative one first. */
     private static void openWorld(Minecraft client, String name) {
         if (client.getLevelSource().levelExists(name)) {
             client.createWorldOpenFlows().openWorld(name, () -> {});
@@ -48,8 +49,11 @@ public final class Client implements ClientModInitializer {
         }
         var settings = new LevelSettings(name, GameType.CREATIVE, LevelSettings.DifficultySettings.DEFAULT, true,
                 WorldDataConfiguration.DEFAULT);
-        client.createWorldOpenFlows().createFreshLevel(name, settings, new WorldOptions(WorldOptions.randomSeed(), false, false),
-                holders -> holders.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).value().createWorldDimensions(),
+        var type = Identifier.parse(System.getProperty("flint.world.type", "flat"));
+        var preset = ResourceKey.create(Registries.WORLD_PRESET, type);
+        var seed = WorldOptions.parseSeed(System.getProperty("flint.world.seed", "")).orElseGet(WorldOptions::randomSeed);
+        client.createWorldOpenFlows().createFreshLevel(name, settings, new WorldOptions(seed, !preset.equals(WorldPresets.FLAT), false),
+                holders -> holders.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(preset).value().createWorldDimensions(),
                 client.gui.screen());
     }
 

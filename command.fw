@@ -67,6 +67,17 @@ function need_eula(bool accepted)
     fs.write(file, "accepted at {time.timestamp()}\n")
 end
 
+# What new development worlds are like: the World section of jar.cw. Tests always have a flat one.
+const string[] WORLDS = ["flat", "normal", "large_biomes", "amplified"]
+
+function world_type(project.Project p) returns string
+    var type = p.get("World", "type", "flat")
+    if not (type in WORLDS) do
+        throw game.Problem with "jar.cw, section World: there is no type '{type}'; use {WORLDS.join(", ")}"
+    end
+    return type
+end
+
 # A server directory with its settings: good ones for development, then the Server section of
 # jar.cw, then what this run needs.
 function server_directory(project.Project p, string name, int port, bool lan) returns string
@@ -76,6 +87,10 @@ function server_directory(project.Project p, string name, int port, bool lan) re
     map<string, string> options = {"gamemode": "creative", "level-type": "minecraft\\:flat", "spawn-protection": "0",
         "enable-command-block": "true", "allow-flight": "true", "max-tick-time": "-1", "sync-chunk-writes": "false",
         "view-distance": "8", "pause-when-empty-seconds": "-1", "motd": "{p.get("Jar", "name", p.id())} (development)"}
+    if name != "test" do
+        options["level-type"] = "minecraft\\:" + world_type(p)
+        options["level-seed"] = p.get("World", "seed", "")
+    end
     for s in settings.sections(p.path("jar.cw")) do
         if s.name == "Server" do
             for key, value in s.entries do
@@ -218,7 +233,7 @@ function client(project.Project p, cli.result args) returns int
     if args.flag("fresh") and fs.exists(world) do
         fs.remove_all(world)
     end
-    string[] options = [] if args.flag("menu") else ["-Dflint.world=Development"]
+    string[] options = [] if args.flag("menu") else ["-Dflint.world=Development", "-Dflint.world.type=" + world_type(p), "-Dflint.world.seed=" + p.get("World", "seed", "")]
     if args.get("hidden") != "" do
         options.push("-Dflint.hidden=" + fs.absolute(args.get("hidden")))
     end
@@ -428,7 +443,7 @@ function clean(project.Project p) returns int
 end
 
 function run() returns int
-    var app = cli.app("flint", "Makes Minecraft mods in Flywheel, and runs the game with them.", "alpha-2")
+    var app = cli.app("flint", "Makes Minecraft mods in Flywheel, and runs the game with them.", "alpha-6")
     app.command("new", "start a mod in a new directory").positional("name", "the mod's name, such as ruby_tools")
     app.command("build", "write build/ID-VERSION.jar, to use or publish")
     app.command("check", "look for mistakes in the mod, without starting the game")
@@ -437,7 +452,7 @@ function run() returns int
     s.option("port", "", "instead of 25565")
     var eula = "accept Minecraft's EULA without being asked"
     s.flag("accept-eula", "", eula)
-    var c = app.command("client", "start the game with the mod, in a flat world for trying it")
+    var c = app.command("client", "start the game with the mod, in a world for trying it")
     c.flag("menu", "", "open the main menu instead of that world").flag("fresh", "", "with a new world")
     c.flag("no-sounds", "", "do not download sounds (400 MB)")
     c.option("hidden", "", "load without a window, until this file says \"show\"")

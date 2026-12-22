@@ -69,3 +69,7 @@ The `Jar` section is the compiler's (id, name, version, description); Flint adds
 | | `username` | your name in the development game (`Dev`) |
 | | `memory` | for each game process (`2G`) |
 | `Server` | any | entries of `server.properties` for the development server |
+| `World` | `type` | what new development worlds are: `flat` (the default), `normal`, `large_biomes`, or `amplified` |
+| | `seed` | the same land every time; without one, each new world is different |
+
+A world that exists stays as it is: `--fresh` makes a new one. `flint test` always has a flat one.

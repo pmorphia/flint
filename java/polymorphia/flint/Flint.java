@@ -892,6 +892,11 @@ public final class Flint {
         return world.level.getSeed();
     }
 
+    /** Where new players start in the world. */
+    public static Place world_spawn(World world) {
+        return new Place(world.level, world.level.getRespawnData().pos());
+    }
+
     // == New items and blocks ==
     // Declared at the top level. A texture assets/textures/item/ruby.png (or block/) is all a new
     // item or block needs: the flint command writes its model, name, and drops.
