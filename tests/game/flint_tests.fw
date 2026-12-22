@@ -6,6 +6,12 @@ flint.food_item("ruby_pie", 6, always=true)
 flint.tool("ruby_sword", "sword", "diamond")
 flint.tool("ruby_pickaxe", "pickaxe", "netherite")
 flint.block("ruby_block", 2.0, light=7)
+flint.change_block("bricks", "light", 15.0)
+flint.change_block("bricks", "hardness", 0.0)
+flint.change_block("bricks", "resistance", 1.0)
+flint.change_block("bricks", "friction", 0.98)
+flint.change_block("bricks", "speed", 0.5)
+flint.change_block("bricks", "jump", 2.0)
 
 int started = 0
 int ticks = 0

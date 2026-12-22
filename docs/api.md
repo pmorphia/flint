@@ -843,6 +843,14 @@ block_at(Place place) returns string
 
 The id of the block at a place, such as "minecraft:stone".
 
+### block_state
+
+```flywheel
+block_state(Place place) returns string
+```
+
+The block at a place with its states, as `set_block` takes it: "minecraft:oak_log[axis=x]".
+
 ### set_block
 
 ```flywheel
@@ -997,6 +1005,18 @@ block(string name, double hardness = 1.5, double resistance = 6.0, int light = 0
 ```
 
 Adds a block and its item. Stone has hardness 1.5 and resistance 6; light is 0 to 15.
+
+### change_block
+
+```flywheel
+change_block(string block, string what, double value)
+```
+
+Changes a kind of block everywhere, also the game's own: `flint.change_block("stone", "hardness",
+3.0)`. What can change: hardness (-1 cannot be broken), resistance (against explosions), light (0
+to 15), friction (0.6 for most, 0.98 for ice), speed and jump (1 is normal) of those who stand on
+it. Call it while the mod loads, not in a handler. Blocks that are in a world already give their
+new light once something changes beside them.
 
 ### when_used
 

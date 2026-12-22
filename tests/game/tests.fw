@@ -143,6 +143,16 @@ function test_blocks()
     flint.run("setworldspawn 3 70 5")
     flint.expect_equal("{flint.place_x(flint.world_spawn(flint.overworld()))} {flint.place_z(flint.world_spawn(flint.overworld()))}", "3 5")
     flint.expect_equal("{flint.fill(here, flint.offset(here, 2, 1, 2), "oak_log[axis=x]")}", "18")
+    flint.expect_equal(flint.block_state(here), "minecraft:oak_log[axis=x]")
+    flint.set_block(here, "bricks")                    # whose hardness and light flint_tests changed
+    flint.expect_equal(flint.block_state(here), "minecraft:bricks")
+    string said = ""
+    try
+        flint.change_block("stone", "hardness", 1.0)
+    catch Error e
+        said = e.message
+    end
+    flint.expect(said.contains("while the mod loads"), said)
     flint.explode(here, 2.0)
     flint.drop(here, flint.stack("flint_tests:ruby_pie"))
     flint.particles(here, "heart")

@@ -443,7 +443,7 @@ function clean(project.Project p) returns int
 end
 
 function run() returns int
-    var app = cli.app("flint", "Makes Minecraft mods in Flywheel, and runs the game with them.", "alpha-6")
+    var app = cli.app("flint", "Makes Minecraft mods in Flywheel, and runs the game with them.", "alpha-7")
     app.command("new", "start a mod in a new directory").positional("name", "the mod's name, such as ruby_tools")
     app.command("build", "write build/ID-VERSION.jar, to use or publish")
     app.command("check", "look for mistakes in the mod, without starting the game")

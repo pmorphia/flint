@@ -3,6 +3,9 @@ package polymorphia.flint;
 import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import polymorphia.flint.mixin.BlockAccess;
+import polymorphia.flint.mixin.StateAccess;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -802,6 +805,11 @@ public final class Flint {
         return name(place.level.getBlockState(place.pos));
     }
 
+    /** The block at a place with its states, as `set_block` takes it: "minecraft:oak_log[axis=x]". */
+    public static String block_state(Place place) {
+        return BlockStateParser.serialize(place.level.getBlockState(place.pos));
+    }
+
     /** Puts a block at a place. States are written as in /setblock: "oak_log[axis=x]". */
     public static void set_block(Place place, String block) {
         place.level.setBlockAndUpdate(place.pos, state(block));
@@ -966,6 +974,33 @@ public final class Flint {
         var block = Registry.register(BuiltInRegistries.BLOCK, key, new Block(BlockBehaviour.Properties.of()
                 .setId(key).strength((float) hardness, (float) resistance).lightLevel(s -> (int) light)));
         add(name, new Item.Properties(), block);
+    }
+
+    /** Changes a kind of block everywhere, also the game's own: `flint.change_block("stone", "hardness",
+     * 3.0)`. What can change: hardness (-1 cannot be broken), resistance (against explosions), light
+     * (0 to 15), friction (0.6 for most, 0.98 for ice), speed and jump (1 is normal) of those who
+     * stand on it. Call it while the mod loads, not in a handler. Blocks that are in a world already
+     * give their new light once something changes beside them. */
+    public static void change_block(String block, String what, double value) {
+        if (server != null)
+            throw new IllegalStateException("change_block works while the mod loads: call it outside of functions");
+        var kind = known(BuiltInRegistries.BLOCK, block, "block");
+        var all = (BlockAccess) kind;
+        float number = (float) value;
+        switch (what) {
+            case "hardness" -> kind.getStateDefinition().getPossibleStates().forEach(s -> ((StateAccess) (Object) s).flint$hardness(number));
+            case "light" -> {
+                if (value < 0 || value > 15)
+                    throw new IllegalArgumentException("light goes from 0 to 15, not " + value);
+                kind.getStateDefinition().getPossibleStates().forEach(s -> ((StateAccess) (Object) s).flint$light((int) value));
+            }
+            case "resistance" -> all.flint$resistance(number);
+            case "friction" -> all.flint$friction(number);
+            case "speed" -> all.flint$speed(number);
+            case "jump" -> all.flint$jump(number);
+            default -> throw new IllegalArgumentException("a block has no '" + what
+                    + "' to change: use hardness, resistance, light, friction, speed, or jump");
+        }
     }
 
     /** Calls `function(flint.Player player, flint.Stack stack)` when a player right-clicks with
