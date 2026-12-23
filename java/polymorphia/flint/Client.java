@@ -85,7 +85,10 @@ public final class Client implements ClientModInitializer {
             Hidden.ready = true;
             System.out.println("[flint] ready, and hidden");
         }
-        if (hiddenTicks >= 60 && client.gui.screen() == null)
+        // A new world is finished first, but at some point it has to be good enough.
+        if (hiddenTicks > 60)
+            hiddenTicks++;
+        if (hiddenTicks >= 60 && client.gui.screen() == null && (Hidden.settled() || hiddenTicks > 1200))
             client.gui.setScreen(new PauseScreen(false));
     }
 

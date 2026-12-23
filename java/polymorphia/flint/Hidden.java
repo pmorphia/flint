@@ -17,11 +17,22 @@ public final class Hidden {
     private static final List<UUID> joined = new ArrayList<>();
     private static volatile boolean waiting = file != null;
     public static volatile boolean ready;
+    private static volatile long landed;
 
     private Hidden() {}
 
     public static boolean waiting() {
         return waiting;
+    }
+
+    /** Another piece of land is there. */
+    static void landed() {
+        landed = System.nanoTime();
+    }
+
+    /** Whether all the land around the player is made: a paused game makes no more of it. */
+    static boolean settled() {
+        return System.nanoTime() - landed > 1_500_000_000L;
     }
 
     /** Looks at the file. True once, when the window should be shown. */

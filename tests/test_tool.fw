@@ -102,9 +102,11 @@ function test_mixins_are_listed()
     testing.assert(fs.read(fs.join(java, "fabric.mod.json")).contains("flint.mixins.json"))
     var listed = json.parse(fs.read(fs.join(java, "flint.mixins.json")))
     int n = 0
-    for name in json.items(listed["client"]) do
-        testing.assert(fs.exists(fs.join(java, "polymorphia/flint/mixin", json.as_string(name) + ".java")), json.as_string(name))
-        n += 1
+    for side in ["mixins", "client"] do
+        for name in json.items(listed[side]) do
+            testing.assert(fs.exists(fs.join(java, "polymorphia/flint/mixin", json.as_string(name) + ".java")), json.as_string(name))
+            n += 1
+        end
     end
     testing.assert_equal(n, fs.list(fs.join(java, "polymorphia/flint/mixin")).length)
 end

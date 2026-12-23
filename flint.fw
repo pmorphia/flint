@@ -13,8 +13,10 @@ import java polymorphia.flint.Menu
 # Calls a function of your mod when something happens: `flint.on("join", "welcome")` calls
 # `function welcome(flint.Player player)`. The function may leave out parameters from the end.
 # Where the list says so, returning false stops the event. Events: start, stop, tick, join, leave,
-# chat, break_block, use_block, use_item, use_entity, attack, hurt, death, respawn, change_world;
-# `flint docs events` lists their parameters.
+# chat, break_block, use_block, hit_block, place_block, shoot_block, use_item, use_entity, attack,
+# hurt, death, respawn, change_world, pickup_item, drop_item, craft, consume, trade,
+# open_container, close_container, take_item, put_item, jump, sleep, wake; `flint docs events`
+# lists their parameters.
 function on(string event, string handler) returns void
     Flint.on(event, handler)
 end
@@ -490,6 +492,37 @@ function each_near(Entity entity, double radius, string handler, string data = "
     Flint.each_near(entity, radius, handler, data)
 end
 
+# Calls a function with every entity in the box between two places, both included, as
+# `function(flint.Entity entity, string data)`.
+function each_in(Place from, Place to, string handler, string data = "") returns void
+    Flint.each_in(from, to, handler, data)
+end
+
+# An entity's unique id, which it keeps when the world is saved. For players see `uuid`.
+function entity_id(Entity entity) returns string
+    return Flint.entity_id(entity)
+end
+
+# The items of an item that lies in the world; an error when the entity is something else.
+function stack_of(Entity entity) returns Stack
+    return Flint.stack_of(entity)
+end
+
+# Marks an entity with a word, as /tag does. The world keeps it.
+function add_tag(Entity entity, string tag) returns void
+    Flint.add_tag(entity, tag)
+end
+
+# Whether an entity is marked with a word, by `add_tag` or /tag.
+function has_tag(Entity entity, string tag) returns bool
+    return Flint.has_tag(entity, tag)
+end
+
+# The name of the player who killed an entity, or was the last to fight it; "" when there is none.
+function killer(Entity entity) returns string
+    return Flint.killer(entity)
+end
+
 # == Worlds and blocks ==
 
 # The main world.
@@ -550,6 +583,17 @@ end
 # The block at a place with its states, as `set_block` takes it: "minecraft:oak_log[axis=x]".
 function block_state(Place place) returns string
     return Flint.block_state(place)
+end
+
+# How much redstone power reaches a place from around it, from 0 to 15.
+function power(Place place) returns int
+    return Flint.power(place)
+end
+
+# Whether the chest, barrel, or other container at a place has nothing in it; false when there is
+# no container.
+function is_empty(Place place) returns bool
+    return Flint.is_empty(place)
 end
 
 # Puts a block at a place. States are written as in /setblock: "oak_log[axis=x]".

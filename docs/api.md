@@ -15,8 +15,10 @@ on(string event, string handler)
 Calls a function of your mod when something happens: `flint.on("join", "welcome")` calls `function
 welcome(flint.Player player)`. The function may leave out parameters from the end. Where the list
 says so, returning false stops the event. Events: start, stop, tick, join, leave, chat,
-break_block, use_block, use_item, use_entity, attack, hurt, death, respawn, change_world; `flint
-docs events` lists their parameters.
+break_block, use_block, hit_block, place_block, shoot_block, use_item, use_entity, attack, hurt,
+death, respawn, change_world, pickup_item, drop_item, craft, consume, trade, open_container,
+close_container, take_item, put_item, jump, sleep, wake; `flint docs events` lists their
+parameters.
 
 ### after
 
@@ -753,6 +755,55 @@ each_near(Entity entity, double radius, string handler, string data = "")
 Calls a function with every other entity closer than `radius` blocks, as `function(flint.Entity
 entity, string data)`.
 
+### each_in
+
+```flywheel
+each_in(Place from, Place to, string handler, string data = "")
+```
+
+Calls a function with every entity in the box between two places, both included, as
+`function(flint.Entity entity, string data)`.
+
+### entity_id
+
+```flywheel
+entity_id(Entity entity) returns string
+```
+
+An entity's unique id, which it keeps when the world is saved. For players see `uuid`.
+
+### stack_of
+
+```flywheel
+stack_of(Entity entity) returns Stack
+```
+
+The items of an item that lies in the world; an error when the entity is something else.
+
+### add_tag
+
+```flywheel
+add_tag(Entity entity, string tag)
+```
+
+Marks an entity with a word, as /tag does. The world keeps it.
+
+### has_tag
+
+```flywheel
+has_tag(Entity entity, string tag) returns bool
+```
+
+Whether an entity is marked with a word, by `add_tag` or /tag.
+
+### killer
+
+```flywheel
+killer(Entity entity) returns string
+```
+
+The name of the player who killed an entity, or was the last to fight it; "" when there is none.
+
 ## Worlds and blocks
 
 ### overworld
@@ -850,6 +901,23 @@ block_state(Place place) returns string
 ```
 
 The block at a place with its states, as `set_block` takes it: "minecraft:oak_log[axis=x]".
+
+### power
+
+```flywheel
+power(Place place) returns int
+```
+
+How much redstone power reaches a place from around it, from 0 to 15.
+
+### is_empty
+
+```flywheel
+is_empty(Place place) returns bool
+```
+
+Whether the chest, barrel, or other container at a place has nothing in it; false when there is no
+container.
 
 ### set_block
 

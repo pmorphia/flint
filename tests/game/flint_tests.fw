@@ -20,6 +20,7 @@ int jobs = 0
 string last_job = ""
 int near = 0
 int used = 0
+int noticed_ = 0
 string given = ""
 int repeating = 0
 
@@ -27,6 +28,21 @@ flint.on("start", "start")
 flint.on("tick", "count_tick")
 flint.on("hurt", "hurt")
 flint.on("death", "died")
+flint.on("hit_block", "noticed")
+flint.on("place_block", "noticed")
+flint.on("shoot_block", "noticed")
+flint.on("pickup_item", "noticed")
+flint.on("drop_item", "noticed")
+flint.on("craft", "noticed")
+flint.on("consume", "noticed")
+flint.on("trade", "noticed")
+flint.on("open_container", "noticed")
+flint.on("close_container", "noticed")
+flint.on("take_item", "noticed")
+flint.on("put_item", "noticed")
+flint.on("jump", "noticed")
+flint.on("sleep", "noticed")
+flint.on("wake", "noticed")
 flint.key("dash", "r", "dashed")
 flint.when_used("flint_tests:ruby", "use_ruby")
 flint.command("tell_me <what:text>", "tell_me", op=true)
@@ -68,6 +84,10 @@ end
 
 function died(flint.Entity entity)
     heard += "death {flint.kind(entity)};"
+end
+
+function noticed()
+    noticed_ += 1
 end
 
 function dashed(flint.Player player)

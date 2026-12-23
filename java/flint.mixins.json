@@ -2,7 +2,7 @@
   "required": true,
   "package": "polymorphia.flint.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["BlockAccess", "StateAccess"],
+  "mixins": ["BlockAccess", "ConsumeMixin", "CraftMixin", "DropMixin", "PairAccess", "PickupMixin", "PlaceMixin", "ShotMixin", "StateAccess", "TradeMixin"],
   "client": ["FramerateMixin", "MinecraftMixin", "WindowMixin"],
   "injectors": { "defaultRequire": 1 }
 }

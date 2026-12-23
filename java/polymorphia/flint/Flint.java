@@ -158,8 +158,10 @@ public final class Flint {
     /** Calls a function of your mod when something happens: `flint.on("join", "welcome")` calls
      * `function welcome(flint.Player player)`. The function may leave out parameters from the
      * end. Where the list says so, returning false stops the event. Events: start, stop, tick,
-     * join, leave, chat, break_block, use_block, use_item, use_entity, attack, hurt, death,
-     * respawn, change_world; `flint docs events` lists their parameters. */
+     * join, leave, chat, break_block, use_block, hit_block, place_block, shoot_block, use_item,
+     * use_entity, attack, hurt, death, respawn, change_world, pickup_item, drop_item, craft,
+     * consume, trade, open_container, close_container, take_item, put_item, jump, sleep, wake;
+     * `flint docs events` lists their parameters. */
     public static void on(String event, String handler) {
         Events.on(event, handler);
     }
@@ -655,6 +657,8 @@ public final class Flint {
 
     /** Restores an entity's health, feeds a player, and puts out fire. */
     public static void heal(Entity entity) {
+        if (living(entity).isDeadOrDying())      // with health again, a dead player could not come back
+            return;
         living(entity).setHealth(living(entity).getMaxHealth());
         entity.get().clearFire();
         if (entity instanceof Player p)
@@ -745,6 +749,44 @@ public final class Flint {
             call.call(Entity.of(other), data);
     }
 
+    /** Calls a function with every entity in the box between two places, both included, as
+     * `function(flint.Entity entity, string data)`. [data = ""] */
+    public static void each_in(Place from, Place to, String handler, String data) {
+        var call = Handler.find(handler, Entity.class, String.class);
+        for (var e : from.level.getEntities((net.minecraft.world.entity.Entity) null, net.minecraft.world.phys.AABB.encapsulatingFullBlocks(from.pos, to.pos)))
+            call.call(Entity.of(e), data);
+    }
+
+    /** An entity's unique id, which it keeps when the world is saved. For players see `uuid`. */
+    public static String entity_id(Entity entity) {
+        return entity.get().getUUID().toString();
+    }
+
+    /** The items of an item that lies in the world; an error when the entity is something else. */
+    public static Stack stack_of(Entity entity) {
+        if (entity.get() instanceof net.minecraft.world.entity.item.ItemEntity item)
+            return new Stack(item.getItem());
+        throw new IllegalArgumentException(entity + " is not an item");
+    }
+
+    /** Marks an entity with a word, as /tag does. The world keeps it. */
+    public static void add_tag(Entity entity, String tag) {
+        entity.get().addTag(tag);
+    }
+
+    /** Whether an entity is marked with a word, by `add_tag` or /tag. */
+    public static boolean has_tag(Entity entity, String tag) {
+        return entity.get().entityTags().contains(tag);
+    }
+
+    /** The name of the player who killed an entity, or was the last to fight it; "" when there is none. */
+    public static String killer(Entity entity) {
+        if (Events.hurting != null && Events.hurting.entity() == entity.get() && Events.hurting.by() instanceof ServerPlayer p)
+            return p.getName().getString();
+        return entity.get() instanceof LivingEntity e && e.getKillCredit() instanceof ServerPlayer p && p != e
+                ? p.getName().getString() : "";
+    }
+
     // == Worlds and blocks ==
 
     /** The main world. */
@@ -808,6 +850,16 @@ public final class Flint {
     /** The block at a place with its states, as `set_block` takes it: "minecraft:oak_log[axis=x]". */
     public static String block_state(Place place) {
         return BlockStateParser.serialize(place.level.getBlockState(place.pos));
+    }
+
+    /** How much redstone power reaches a place from around it, from 0 to 15. */
+    public static long power(Place place) {
+        return place.level.getBestNeighborSignal(place.pos);
+    }
+
+    /** Whether the chest, barrel, or other container at a place has nothing in it; false when there is no container. */
+    public static boolean is_empty(Place place) {
+        return place.level.getBlockEntity(place.pos) instanceof net.minecraft.world.Container c && c.isEmpty();
     }
 
     /** Puts a block at a place. States are written as in /setblock: "oak_log[axis=x]". */
